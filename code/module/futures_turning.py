@@ -9,7 +9,7 @@ import math
 from module.futures_kline_contract import TX_FIXED_CONTRACT_CTES
 
 COLUMNS = ('日盤轉折支撐', '日盤轉折壓力', '夜盤轉折支撐', '夜盤轉折壓力')
-TURNING_RULE_VERSION = '2026-10-20-v2-last-extreme-time'
+TURNING_RULE_VERSION = '2026-11-16-v5-preserve-incomplete-tail'
 
 
 def calculate_bars(rows, seed=None):
@@ -43,14 +43,14 @@ def find_turning_match(bars, support=True, previous_direction=None, previous_clo
     wanted = 1 if support else -1
     candidates = sorted(range(len(bars)), key=lambda i: (float(bars[i][key]) * (1 if support else -1), bars[i]['time']))
     # Only the session's first candle at its absolute extreme may bypass reversal.
-    # The previous candle is historical; no candle after this session is consulted.
-    if candidates and candidates[0] == 0 and previous_close is not None:
+    # The exception depends on DIF direction only; price movement versus the
+    # previous close is not part of the agreed turning rule.
+    if candidates and candidates[0] == 0:
         first = bars[0]
-        if (first['direction'] == wanted and previous_direction == wanted
-                and (float(first['close']) - float(previous_close)) * wanted > 0):
+        if first['direction'] == wanted and previous_direction == wanted:
             return dict(value=float(first['close']), candidate_index=0,
                         selected_index=0, candidate_rank=1,
-                        rule='優先例外：首根極值K、前後DIF同向、收盤同向')
+                        rule='優先例外：首根極值K、前後DIF同向')
     for rank, index in enumerate(candidates, 1):
         direction = bars[index]['direction']
         selected = None
@@ -63,6 +63,11 @@ def find_turning_match(bars, support=True, previous_direction=None, previous_clo
             if left == -wanted:
                 selected = index
                 rule = '規則2：左側立即前一根DIF反向'
+            elif rank == 1:
+                # 絕對最低點 DIF 已向上（或絕對最高點 DIF 已向下）時，
+                # 極值 K 本身就是優先關鍵 K；不可改找次低／次高，也不可留白。
+                selected = index
+                rule = '規則3：絕對極值DIF已朝轉折方向，採極值K收盤'
         if selected is not None:
             return dict(value=float(bars[selected]['close']), candidate_index=index,
                         selected_index=selected, candidate_rank=rank, rule=rule)
@@ -145,8 +150,14 @@ def session_results(bars, now=None, previous_direction=None, previous_close=None
     for (date, session), (items, left, left_close) in groups.items():
         # Incomplete/in-progress sessions cannot represent the whole interval.
         complete = _session_is_complete(items, date, session, now)
-        results.append((date, session, find_turning(items, True, left, left_close) if complete else None,
-                        find_turning(items, False, left, left_close) if complete else None))
+        # Do not emit an incomplete session.  A full rebuild must never replace
+        # a previously valid turning result with NULL merely because the newest
+        # source tail has not arrived completely yet.
+        if not complete:
+            continue
+        results.append((date, session,
+                        find_turning(items, True, left, left_close),
+                        find_turning(items, False, left, left_close)))
     return results
 
 
@@ -413,7 +424,9 @@ def _refresh_turning_levels(*, full=False, start_date=None):
     # Replace the refreshed tail and its levels in one transaction.
     with db.get_connection() as conn:
         conn.execute('DELETE FROM report.futures_turning_5m_bars WHERE bar_time >= %s', (start,))
-        conn.execute('DELETE FROM report.futures_turning_levels WHERE "日期" >= %s', (start.date(),))
+        # Do not wholesale-delete levels here.  Only complete sessions returned
+        # above are upserted below.  This preserves the last valid result when
+        # the API/database currently contains an incomplete recent session.
         with conn.cursor() as cur:
             cur.executemany('''
                 INSERT INTO report.futures_turning_5m_bars

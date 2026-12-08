@@ -1,3 +1,7 @@
+function maWidth(ma) { return Math.max(1, Math.min(4, Math.round(Number(ma.width) || 2))); }
+function maOpacity(ma) { return Math.max(0, Math.min(100, Number(ma.opacity ?? 100))); }
+function maStroke(ma) { const hex = /^#[0-9a-f]{6}$/i.test(ma.color) ? ma.color : '#888888'; return `rgba(${parseInt(hex.slice(1,3),16)},${parseInt(hex.slice(3,5),16)},${parseInt(hex.slice(5,7),16)},${maOpacity(ma)/100})`; }
+function maStyleControls(ma) { return `<div class="ma-style-grid"><label>粗細<select class="form-select form-select-sm ma-style" data-field="width" data-period="${ma.period}">${[1,2,3,4].map(n=>`<option value="${n}" ${n===maWidth(ma)?'selected':''}>${n} px</option>`).join('')}</select></label><label>不透明度 (%)<input class="form-control form-control-sm ma-style" data-field="opacity" data-period="${ma.period}" type="number" min="0" max="100" step="5" value="${maOpacity(ma)}"></label></div>`; }
 const $ = id => document.getElementById(id);
 const LEGACY_STORAGE_KEY = "investDashboard.usKline.v1";
 const SCALE_STORAGE_KEY = "investDashboard.usKline.scale.v2";
@@ -105,7 +109,40 @@ function currentLayout() {
   return { saved, layout: saved.layouts[layoutKey()] };
 }
 function saveSelectors() { const saved = readStorage(); saved.market = $("market").value; saved.interval = $("interval").value; saved.startDate = $("startDate").value; saved.endDate = $("endDate").value; saved.updateModules = [$("updateTaiexKbar").checked ? "taiex_kbar" : "", $("updateFuturesKbar").checked ? "futures_kbar" : ""].filter(Boolean); writeStorage(saved); }
-function saveLayout(layout) { const saved = readStorage(); saved.layouts ||= {}; saved.layouts[layoutKey()] = layout; writeStorage(saved); }
+// Free-drawing history is isolated by chart layout and scale, and lasts for this page session.
+const extraHistory = new Map();
+function extraHistoryKey() { return JSON.stringify([activeScale, layoutKey()]); }
+function extraHistoryFor() {
+  const key = extraHistoryKey();
+  if (!extraHistory.has(key)) extraHistory.set(key, {undo: [], redo: []});
+  return extraHistory.get(key);
+}
+function pushExtraHistory(stack, snapshot) { stack.push(snapshot); if (stack.length > 100) stack.shift(); }
+function saveLayout(layout, replay = false) {
+  const saved = readStorage(); saved.layouts ||= {};
+  const key = layoutKey();
+  const before = JSON.stringify(saved.layouts[key]?.extras || []);
+  const after = JSON.stringify(layout.extras || []);
+  saved.layouts[key] = layout; writeStorage(saved);
+  if (!replay && before !== after) {
+    const history = extraHistoryFor(); pushExtraHistory(history.undo, before); history.redo.length = 0;
+  }
+}
+function replayExtraHistory(redo) {
+  const history = extraHistoryFor();
+  const source = redo ? history.redo : history.undo;
+  const destination = redo ? history.undo : history.redo;
+  if (!source.length) return;
+  cancelExtraDrag();
+  if (pendingPoint || extraPreview) finishExtraShape();
+  resetExtraEditor(); clearExtraSelection();
+  const {layout} = currentLayout();
+  const before = JSON.stringify(layout.extras || []);
+  layout.extras = JSON.parse(source[source.length - 1]);
+  saveLayout(layout, true);
+  source.pop(); pushExtraHistory(destination, before);
+  renderExtras();
+}
 function restoreSelectors() {
   const saved = readStorage();
   $('interval').replaceChildren(...allIntervalOptions.filter(option =>
@@ -138,12 +175,12 @@ function switchScale(scale) {
   state.chart?.remove(); state.chart = null; state.payload = null;
   state.candle = null; state.volume = null; state.dif = null; state.macd = null; state.osc = null;
   state.levelLabels = null; state.maSeries.clear(); state.priceLines.clear(); state.verticalPrimitives = [];
-  for (const id of ['klineLevelLabels', 'maLegend', 'maList', 'lineList', 'verticalList']) $(id).replaceChildren();
+  for (const id of ['klineLevelLabels', 'maLegend', 'maList', 'lineList', 'verticalList', 'extraList']) $(id).replaceChildren();
   $('macdLegend').classList.add('d-none'); $('ohlcLegend').textContent = '請按重新整理載入 K 線';
   $('chartTitle').textContent = scale === 'daily' ? '日 K 以上' : '日 K 以下';
   $('sourceBadge').textContent = '等待重新整理';
   restoreSelectors(); applyDrawSettings('horizontal'); applyDrawSettings('vertical');
-  resetLineEditor(); resetVerticalEditor();
+  resetLineEditor(); resetVerticalEditor(); resetExtraEditor();
   $('volumeVisible').checked = readStorage().volumeVisible !== false;
   $('difVisible').checked = Boolean(readStorage().difVisible);
   selectSettingsTab(readStorage().settingsTab === 'annotation' ? 'annotation' : 'subplot');
@@ -261,6 +298,7 @@ function renderDif() {
 }
 
 function destroyChart() {
+  cancelExtraDrag(); pendingPoint=null; extraPreview=null;
   state.observer?.disconnect(); state.observer = null;
   state.levelLabels?.destroy(); state.levelLabels = null;
   state.chart?.remove(); state.chart = null; state.candle = null; state.volume = null; state.dif = null; state.macd = null; state.osc = null; state.macdPoints = [];
@@ -268,6 +306,7 @@ function destroyChart() {
 }
 
 function createChart(payload) {
+  closeTextEditor();
   destroyChart();
   if (!window.LightweightCharts) throw new Error("Lightweight Charts 載入失敗，請檢查網路連線後重新整理");
   const LC = window.LightweightCharts; const container = $("klineChart");
@@ -345,12 +384,12 @@ function renderMas() {
   for (const ma of layout.mas) {
     if (!ma.visible) continue;
     const maData = calculateMa(state.payload.bars, ma.period);
-    const series = state.chart.addSeries(LightweightCharts.LineSeries, { color: ma.color, lineWidth: 2, title: "", priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    const series = state.chart.addSeries(LightweightCharts.LineSeries, { color: maStroke(ma), lineWidth: maWidth(ma), title: "", priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
     series.setData(maData);
     series.applyOptions({ title: "", priceLineVisible: false, lastValueVisible: false });
     state.maSeries.set(ma.period, series);
   }
-  $("maList").innerHTML = layout.mas.map(ma => `<div class="setting-item ma-setting-item"><label><input class="form-check-input ma-visible" type="checkbox" data-period="${ma.period}" ${ma.visible ? "checked" : ""}><span class="setting-swatch" style="background:${ma.color}"></span><strong>MA${ma.period}</strong></label><div class="ma-item-actions"><button class="setting-add-line ma-add-line" data-period="${ma.period}" title="將最右側 K 棒的 MA${ma.period} 新增為水平點位" ${ma.visible ? "" : "disabled"}><i class="bi bi-plus-lg"></i></button><button class="setting-delete ma-delete" data-period="${ma.period}" title="刪除"><i class="bi bi-trash3"></i></button></div></div>`).join("");
+  $("maList").innerHTML = layout.mas.map(ma => `<div class="setting-item ma-setting-item"><label><input class="form-check-input ma-visible" type="checkbox" data-period="${ma.period}" ${ma.visible ? "checked" : ""}><span class="setting-swatch" style="background:${ma.color}"></span><strong>MA${ma.period}</strong></label>${maStyleControls(ma)}<div class="ma-item-actions"><button class="setting-add-line ma-add-line" data-period="${ma.period}" title="將最右側 K 棒的 MA${ma.period} 新增為水平點位" ${ma.visible ? "" : "disabled"}><i class="bi bi-plus-lg"></i></button><button class="setting-delete ma-delete" data-period="${ma.period}" title="刪除"><i class="bi bi-trash3"></i></button></div></div>`).join("");
   updateLatestLegend();
 }
 
@@ -519,9 +558,137 @@ function clearVerticalPrimitives() {
   state.verticalPrimitives = [];
 }
 
+let extraOwner = null, extraPrimitive = null, pendingPoint = null;
+let extraPreview = null, extraDrag = null, extraRepaint = null, extraSelection = null;
+function clearExtraSelection(){extraSelection=null;repaintExtras();}
+function selectedExtraIndex(items){
+  if(!extraSelection || extraSelection.key!==layoutKey())return -1;
+  const i=extraSelection.index;
+  return items[i] && items[i].visible!==false && JSON.stringify(items[i])===extraSelection.snapshot?i:-1;
+}
+function selectExtra(index,item){extraSelection={index,key:layoutKey(),snapshot:JSON.stringify(item)};repaintExtras();}
+function finishExtraShape(){pendingPoint=null;extraPreview=null;$('drawModeHint').textContent=state.drawMode==='text'?'請點擊主圖文字位置':'請點擊主圖第一個位置';repaintExtras();}
+function repaintExtras(){ extraRepaint?.(); }
+function extraStyle(kind,a,b){return {kind,a,b,color:$('extraColor').value,width:Number($('extraWidth').value),size:Number($('extraSize').value),visible:true};}
+function extraXY(p){return [state.chart.timeScale().timeToCoordinate(p.time),state.candle.priceToCoordinate(p.price)];}
+function extraPointer(e){
+  if(textEditor || !state.chart || !state.candle)return null;
+  const host=$('klineChart'), r=host.getBoundingClientRect();
+  const x=e.clientX-r.left,y=e.clientY-r.top;
+  if(x<0 || y<0 || x>=state.chart.timeScale().width() || y>=state.chart.panes()[0].getHeight())return null;
+  return {x,y};
+}
+function extraPointAt(p){
+  const bar=nearestBarFromClick({point:p}); const price=state.candle.coordinateToPrice(p.y);
+  return bar && Number.isFinite(price)?{time:bar.time,price}:null;
+}
+function extraDistance(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1];const t=Math.max(0,Math.min(1,((p.x-a[0])*dx+(p.y-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-a[0]-t*dx,p.y-a[1]-t*dy);}
+function extraHit(p,item){
+  if(item.visible===false)return false;
+  const a=extraXY(item.a);if(a.some(v=>v===null))return false;
+  const tol=Math.max(7,(item.width||2)+4);
+  if(item.kind==='text'){const ctx=document.createElement('canvas').getContext('2d');ctx.font=`${item.size||16}px sans-serif`;return p.x>=a[0]-tol && p.x<=a[0]+ctx.measureText(item.text).width+tol && Math.abs(p.y-a[1])<=(item.size||16)/2+tol;}
+  const b=extraXY(item.b);if(b.some(v=>v===null))return false;
+  if(item.kind==='rect'){const c=[a[0],b[1]],d=[b[0],a[1]];return [[a,c],[c,b],[b,d],[d,a]].some(([u,v])=>extraDistance(p,u,v)<=tol);}
+  return extraDistance(p,a,b)<=tol;
+}
+function extraHandles(item){
+  const [x,y]=extraXY(item.a);if(x===null||y===null)return [];
+  if(item.kind==='text'){const h=item.size||16;const ctx=document.createElement('canvas').getContext('2d');ctx.font=`${h}px sans-serif`;return [{x:x+ctx.measureText(item.text).width+4,y:y+h/2+4,kind:'size',cursor:'nwse-resize'}];}
+  const [u,v]=extraXY(item.b);if(u===null||v===null)return [];
+  if(item.kind!=='rect')return [{x,y,ax:0,ay:0,cursor:'move'},{x:u,y:v,ax:1,ay:1,cursor:'move'}];
+  return [0,1,2].flatMap(i=>[0,1,2].filter(j=>i!==1||j!==1).map(j=>({x:[x,(x+u)/2,u][i],y:[y,(y+v)/2,v][j],ax:i===1?null:i/2,ay:j===1?null:j/2,cursor:i===1?'ns-resize':j===1?'ew-resize':((u-x)*(v-y)>=0)===(i===j)?'nwse-resize':'nesw-resize'})));
+}
+function extraHandleAt(p,item){return item&&extraHandles(item).find(h=>Math.hypot(p.x-h.x,p.y-h.y)<=8);}
+function extraCursor(host,cursor){host.dataset.extraCursor=cursor||'';}
+function cancelExtraDrag(){if(!extraDrag)return;const id=extraDrag.id;extraDrag=null;const host=$('klineChart');if(host.hasPointerCapture(id))host.releasePointerCapture(id);host.classList.remove('extra-dragging');extraCursor(host,'');repaintExtras();}
+function installExtraPointer(){
+  const host=$('klineChart');let suppressClick=false;
+  host.addEventListener('pointerdown',e=>{
+    suppressClick=false;if(e.button!==0 || state.drawMode || !state.chart)return;
+    const p=extraPointer(e);if(!p)return;
+    const {layout}=currentLayout();const items=layout.extras||[], selected=selectedExtraIndex(items), handle=extraHandleAt(p,items[selected]);const index=handle?selected:items.findIndex(item=>extraHit(p,item));if(index<0){clearExtraSelection();return;}
+    const item=layout.extras[index];selectExtra(index,item);const scale=state.chart.timeScale();
+    const anchors=[item.a,item.b].filter(Boolean).map(a=>({logical:scale.coordinateToLogical(scale.timeToCoordinate(a.time)),y:state.candle.priceToCoordinate(a.price)}));
+    if(anchors.some(a=>!Number.isFinite(a.logical)||!Number.isFinite(a.y)))return;
+    extraDrag={id:e.pointerId,index,layout,item:structuredClone(item),anchors,handle,original:structuredClone(item),start:p,logical:scale.coordinateToLogical(p.x),key:layoutKey()};
+    suppressClick=true;host.setPointerCapture(e.pointerId);host.classList.add('extra-dragging');extraCursor(host,handle?.cursor);e.preventDefault();e.stopImmediatePropagation();
+  },true);
+  host.addEventListener('pointermove',e=>{
+    const p=extraPointer(e);
+    if(extraDrag){if(e.pointerId!==extraDrag.id)return;e.preventDefault();e.stopImmediatePropagation();if(!p)return;
+      const d=extraDrag, bars=state.payload.bars, scale=state.chart.timeScale();
+      if(d.handle){
+        const h=d.handle, dx=p.x-d.start.x, dy=p.y-d.start.y;
+        if(h.kind==='size'){const old=d.original.size||16;const w=Math.max(1,h.x-extraXY(d.original.a)[0]-4);d.item.size=Math.max(8,Math.min(96,Math.round(old*(1+(dx*w+dy*old/2)/(w*w+old*old/4)))));}
+        else {const points=[structuredClone(d.original.a),structuredClone(d.original.b)];if(h.ax!==null){const a=d.anchors[h.ax];const n=Math.max(0,Math.min(bars.length-1,Math.round(a.logical+scale.coordinateToLogical(p.x)-d.logical)));points[h.ax].time=bars[n].time;}if(h.ay!==null){const price=state.candle.coordinateToPrice(d.anchors[h.ay].y+dy);if(!Number.isFinite(price))return;points[h.ay].price=price;}[d.item.a,d.item.b]=points;}
+        repaintExtras();return;
+      }
+      const delta=Math.round(scale.coordinateToLogical(p.x)-d.logical);
+      const shift=Math.max(-Math.min(...d.anchors.map(a=>Math.round(a.logical))),Math.min(bars.length-1-Math.max(...d.anchors.map(a=>Math.round(a.logical))),delta));
+      const points=d.anchors.map(a=>({time:bars[Math.round(a.logical)+shift]?.time,price:state.candle.coordinateToPrice(a.y+p.y-d.start.y)}));
+      if(points.some(a=>a.time===undefined||!Number.isFinite(a.price)))return;
+      d.item.a=points[0];if(points[1])d.item.b=points[1];repaintExtras();return;
+    }
+    if(pendingPoint && ['segment','arrow','rect'].includes(state.drawMode)){const point=p&&extraPointAt(p);extraPreview=point?extraStyle(state.drawMode,pendingPoint,point):null;repaintExtras();}
+    else if(!state.drawMode && p){const items=currentLayout().layout.extras||[];const h=extraHandleAt(p,items[selectedExtraIndex(items)]);extraCursor(host,h?.cursor);host.classList.toggle('extra-hover',!!h||items.some(item=>extraHit(p,item)));}
+    else host.classList.remove('extra-hover');
+  },true);
+  host.addEventListener('pointerup',e=>{if(!extraDrag||e.pointerId!==extraDrag.id)return;e.preventDefault();e.stopImmediatePropagation();const d=extraDrag;if(d.key===layoutKey()){d.layout.extras[d.index]=d.item;saveLayout(d.layout);selectExtra(d.index,d.item);}cancelExtraDrag();renderExtras();},true);
+  host.addEventListener('pointercancel',cancelExtraDrag,true);host.addEventListener('lostpointercapture',cancelExtraDrag,true);
+  host.addEventListener('pointerleave',()=>{host.classList.remove('extra-hover');if(!extraDrag)extraCursor(host,'');if(extraPreview){extraPreview=null;repaintExtras();}});
+  host.addEventListener('dblclick',e=>{if(state.drawMode||textEditor)return;const p=extraPointer(e);if(!p)return;const {layout}=currentLayout();const items=layout.extras||[],index=selectedExtraIndex(items);if(index<0||(!extraHit(p,items[index])&&!extraHandleAt(p,items[index])))return;e.preventDefault();e.stopImmediatePropagation();openExtraStylePopup(index,p);},true);
+  host.addEventListener('click',e=>{if(suppressClick){suppressClick=false;e.preventDefault();e.stopImmediatePropagation();}},true);
+}
+
+var extraEditing=null;
+function resetExtraEditor(){extraEditing=null;$('extraEditForm').classList.add('d-none');}
+function editExtraItem(index){
+  if(state.drawMode)setDrawMode(state.drawMode);
+  const {layout}=currentLayout(),item=layout.extras?.[index];if(!item)return;
+  extraEditing={index,key:layoutKey(),snapshot:JSON.stringify(item)};
+  const text=item.kind==='text';
+  $('extraEditTitle').textContent='編輯'+({text:'文字',segment:'斜線',arrow:'箭頭',rect:'框選'}[item.kind]||'標記');
+  $('extraEditText').value=item.text||'';$('extraEditColor').value=item.color||'#facc15';
+  $('extraEditWidth').value=item.width||2;$('extraEditSize').value=item.size||16;
+  for(const [id,visible] of [['extraEditText',text],['extraEditSize',text],['extraEditWidth',!text]]){
+    $(id+'Row').classList.toggle('d-none',!visible);$(id).disabled=!visible;
+  }
+  $('extraEditText').required=text;
+  $('extraEditForm').classList.remove('d-none');selectExtra(index,item);
+  $('extraEditForm').scrollIntoView({block:'nearest'});$(text?'extraEditText':'extraEditColor').focus({preventScroll:true});
+}
+function renderExtras() {
+  if (!state.chart || !state.candle) return;
+  const {layout}=currentLayout(); const items=layout.extras || [];
+  if(extraOwner===state.candle && extraPrimitive) extraOwner.detachPrimitive(extraPrimitive);
+  const candle=state.candle, chart=state.chart;
+  const view={zOrder:()=> 'top', renderer:()=>({draw(target){target.useMediaCoordinateSpace(({context:ctx})=>{
+    const xy=p=>[chart.timeScale().timeToCoordinate(p.time),candle.priceToCoordinate(p.price)];
+    const selected=selectedExtraIndex(items);
+    for(const [index,item] of [...items.map((item,i)=>extraDrag?.index===i?extraDrag.item:item), ...(extraPreview?[extraPreview]:[])].entries()){if(item.visible===false)continue; const [x,y]=xy(item.a); if(x===null||y===null)continue;
+      ctx.save();ctx.strokeStyle=item.color;ctx.fillStyle=item.color;ctx.lineWidth=item.width||2;
+      if(item.kind==='text'){ctx.font=`${item.size||16}px sans-serif`;ctx.textBaseline='middle';ctx.fillText(item.text,x,y);}
+      else {const [u,v]=xy(item.b);if(u!==null&&v!==null){ctx.beginPath();if(item.kind==='rect'){ctx.strokeRect(x,y,u-x,v-y);}else{ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke();if(item.kind==='arrow'){const a=Math.atan2(v-y,u-x);ctx.beginPath();ctx.moveTo(u,v);ctx.lineTo(u-12*Math.cos(a-.5),v-12*Math.sin(a-.5));ctx.moveTo(u,v);ctx.lineTo(u-12*Math.cos(a+.5),v-12*Math.sin(a+.5));ctx.stroke();}}}}
+      if(index===selected){
+        ctx.strokeStyle='#2563eb';ctx.fillStyle='#ffffff';ctx.lineWidth=1.5;
+        if(item.kind==='text'){const h=item.size||16;ctx.setLineDash([4,3]);ctx.strokeRect(x-4,y-h/2-4,ctx.measureText(item.text).width+8,h+8);ctx.setLineDash([]);}
+        for(const {x:ax,y:ay} of extraHandles(item)){ctx.fillRect(ax-4,ay-4,8,8);ctx.strokeRect(ax-4,ay-4,8,8);}
+      }
+      ctx.restore();
+    }
+  });}})};
+  extraPrimitive={paneViews:()=>[view],updateAllViews(){},attached({requestUpdate}){extraRepaint=requestUpdate;},detached(){extraRepaint=null;}};extraOwner=candle;candle.attachPrimitive(extraPrimitive);
+  $('extraList').innerHTML = items.length ? items.map((item,i)=>{
+    const kinds={text:['type','文字'],segment:['slash-lg','斜線'],arrow:['arrow-up-right','箭頭'],rect:['square','框選']};
+    const [icon,label]=kinds[item.kind] || ['pencil','標記'];
+    const color=/^#[0-9a-f]{6}$/i.test(item.color)?item.color:'#facc15';
+    return `<div class="setting-item ${item.visible===false?'setting-item-muted':''}"><div><label class="setting-visibility"><input class="form-check-input" type="checkbox" aria-label="顯示標記" data-index="${i}" ${item.visible!==false?'checked':''}></label><i class="bi bi-${icon} extra-item-icon" style="color:${color}"></i><div class="setting-item-copy"><strong>${escapeHtml(item.text||label)}</strong><small>${label} · ${Number(item.width)||2}px</small></div></div><div class="setting-item-actions"><button type="button" data-edit="${i}" class="setting-edit" title="編輯" aria-label="編輯"><i class="bi bi-pencil"></i></button><button type="button" data-delete="${i}" class="setting-delete" title="刪除" aria-label="刪除"><i class="bi bi-trash"></i></button></div></div>`;
+  }).join('') : '<div class="setting-empty">尚未新增自由標記</div>';
+}
 function renderVerticalLines() {
   if (!state.chart || !state.payload) return;
-  clearVerticalPrimitives(); const { layout } = currentLayout();
+  renderExtras(); clearVerticalPrimitives(); const { layout } = currentLayout();
   for (const item of layout.verticals) {
     if (!item.visible) continue;
     const resolvedTime = resolveVerticalItemTime(item);
@@ -573,9 +740,12 @@ function hideDrawModeHint() {
 }
 
 function setDrawMode(mode) {
+  closeTextEditor();
   hideDrawModeHint();
+  clearExtraSelection();
   state.drawMode = state.drawMode === mode ? null : mode;
-  const active = state.drawMode;
+  const active = state.drawMode; pendingPoint=null; extraPreview=null; cancelExtraDrag(); repaintExtras();
+  for(const kind of ['text','segment','arrow','rect']) { const b=$('draw-'+kind); b.classList.toggle('active',active===kind); b.setAttribute('aria-pressed',String(active===kind)); }
   $("drawHorizontalBtn").classList.toggle("active", active === "horizontal");
   $("drawVerticalBtn").classList.toggle("active", active === "vertical");
   $("drawHorizontalBtn").setAttribute("aria-pressed", String(active === "horizontal"));
@@ -586,8 +756,74 @@ function setDrawMode(mode) {
   if (active) hint.innerHTML = active === "horizontal"
     ? '<i class="bi bi-magnet"></i> 水平畫線：吸附最近 K 棒的開／高／低／收'
     : '<i class="bi bi-magnet"></i> 垂直畫線：吸附最近一根 K 棒的時間';
+  if (['text','segment','arrow','rect'].includes(active)) hint.textContent=active==='text'?'請點擊主圖文字位置':'請點擊主圖第一個位置';
 }
 
+// Inline chart text editor; no native browser dialogs.
+let textEditor = null;
+function closeTextEditor() {
+  if (!textEditor) return;
+  const editor = textEditor; textEditor = null;
+  editor.remove();
+}
+function openExtraStylePopup(index,p) {
+  const {layout}=currentLayout(), item=layout.extras?.[index]; if(!item)return;
+  resetExtraEditor(); closeTextEditor();
+  const key=layoutKey(), snapshot=JSON.stringify(item), isText=item.kind==='text';
+  const host=$('klineChart'), editor=document.createElement('form');
+  editor.className='chart-text-editor'; editor.setAttribute('aria-label','編輯標記樣式');
+  const title={text:'文字',segment:'斜線',arrow:'箭頭',rect:'矩形'}[item.kind]||'標記';
+  editor.innerHTML=`<div class="chart-text-heading"><i class="bi bi-pencil-square"></i><strong>編輯${title}</strong><button type="button" class="chart-text-close" aria-label="取消"><i class="bi bi-x-lg"></i></button></div>${isText?'<label class="form-label mb-1">文字內容<input name="content" class="form-control" maxlength="120" required></label>':''}<div class="d-flex gap-2 mb-2"><label class="flex-fill">顏色<input name="color" type="color" class="form-control form-control-color w-100"></label><label class="flex-fill">${isText?'字級':'粗細'} (px)<input name="size" type="number" class="form-control" min="${isText?8:1}" max="${isText?96:4}" step="1" required></label></div><div class="chart-text-actions"><button type="button" class="btn btn-sm btn-outline-secondary chart-text-cancel">取消</button><button type="submit" class="btn btn-sm btn-primary">儲存變更</button></div>`;
+  const color=editor.elements.namedItem('color'), size=editor.elements.namedItem('size'), content=editor.elements.namedItem('content');
+  color.value=item.color||'#facc15'; size.value=isText?(item.size||16):(item.width||2); if(content)content.value=item.text||'';
+  host.appendChild(editor); textEditor=editor;
+  editor.style.left=`${Math.max(4,Math.min(host.clientWidth-editor.offsetWidth-4,p.x+8))}px`;
+  editor.style.top=`${Math.max(4,Math.min(host.clientHeight-editor.offsetHeight-4,p.y+8))}px`;
+  for(const button of editor.querySelectorAll('.chart-text-close,.chart-text-cancel'))button.addEventListener('click',closeTextEditor);
+  for(const type of ['pointerdown','pointerup','click','dblclick','wheel','mousedown','mouseup','touchstart','touchmove'])editor.addEventListener(type,e=>e.stopPropagation());
+  editor.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();closeTextEditor();}});
+  editor.addEventListener('submit',e=>{e.preventDefault();e.stopPropagation();if(content&&!content.value.trim()){content.focus();return;}const {layout:latest}=currentLayout(),target=latest.extras?.[index];if(key!==layoutKey()||!target||JSON.stringify(target)!==snapshot){closeTextEditor();return;}target.color=color.value;if(isText){target.text=content.value.trim();target.size=Number(size.value);}else target.width=Number(size.value);saveLayout(latest);closeTextEditor();selectExtra(index,target);renderExtras();});
+  (content||size).focus({preventScroll:true});
+}
+function openTextEditor(item, onSave, editing = false) {
+  closeTextEditor();
+  const host = $('klineChart');
+  const editor = document.createElement('form');
+  editor.className = 'chart-text-editor';
+  editor.setAttribute('aria-label', editing ? '編輯圖表文字' : '新增圖表文字');
+  editor.innerHTML = `<div class="chart-text-heading"><i class="bi bi-type"></i><strong>${editing?'編輯文字':'新增文字'}</strong><button type="button" class="chart-text-close" aria-label="取消"><i class="bi bi-x-lg"></i></button></div><input type="text" class="form-control" maxlength="120" required placeholder="輸入標記文字" aria-label="標記文字"><div class="chart-text-actions"><small>Enter 確定 · Esc 取消</small><button type="button" class="btn btn-sm btn-outline-secondary chart-text-cancel">取消</button><button type="submit" class="btn btn-sm btn-primary">確定</button></div>`;
+  const input = editor.querySelector('input');
+  input.value = item.text || '';
+  input.style.color = item.color;
+  input.style.fontSize = `${item.size || 16}px`;
+  host.appendChild(editor); textEditor = editor;
+  const [x,y] = extraXY(item.a);
+  const maxX = Math.max(4, host.clientWidth - editor.offsetWidth - 4);
+  const maxY = Math.max(4, host.clientHeight - editor.offsetHeight - 4);
+  editor.style.left = `${Math.max(4,Math.min(maxX,Number.isFinite(x)?x+8:12))}px`;
+  editor.style.top = `${Math.max(4,Math.min(maxY,Number.isFinite(y)?y+8:12))}px`;
+  const cancel = () => closeTextEditor();
+  editor.querySelector('.chart-text-close').addEventListener('click',cancel);
+  editor.querySelector('.chart-text-cancel').addEventListener('click',cancel);
+  for (const type of ['pointerdown','pointerup','click','dblclick','wheel','mousedown','mouseup','touchstart','touchmove']) editor.addEventListener(type,e=>e.stopPropagation());
+  editor.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();cancel();}});
+  editor.addEventListener('submit',e=>{e.preventDefault();e.stopPropagation();const value=input.value.trim();if(!value){input.focus();return;}closeTextEditor();onSave(value);});
+  input.focus({preventScroll:true}); if(editing)input.select();
+}
+
+function handleExtraClick(param,bar) {
+  if(param.paneIndex!==undefined && param.paneIndex!==0)return;
+  const price=state.candle.coordinateToPrice(param.point.y); if(price===null||!Number.isFinite(price))return;
+  const kind=state.drawMode, point={time:bar.time,price};
+  const {layout}=currentLayout();layout.extras ||= [];
+  const item={kind,a:point,color:$('extraColor').value,width:Number($('extraWidth').value),size:Number($('extraSize').value),visible:true};
+  if(kind==='text'){
+    const key=layoutKey(); finishExtraShape();
+    openTextEditor(item,value=>{if(key!==layoutKey())return;const {layout:latest}=currentLayout();latest.extras ||= [];latest.extras.unshift({...item,text:value});saveLayout(latest);renderExtras();});return;
+  }
+  else {if(!pendingPoint){pendingPoint=point;extraPreview=extraStyle(kind,point,point);repaintExtras();$('drawModeHint').textContent='請點擊第二個位置';return;}item.a=pendingPoint;item.b=point;}
+  layout.extras.unshift(item);saveLayout(layout);finishExtraShape();renderExtras();
+}
 function nearestBarFromClick(param) {
   const bars = state.payload?.bars || [];
   if (!bars.length) return null;
@@ -608,9 +844,10 @@ function highlightLatestItem(listId) {
 }
 
 function handleChartDrawClick(param) {
-  if (!state.drawMode || !param?.point || !state.candle) return;
+  if (textEditor || !state.drawMode || !param?.point || !state.candle) return;
   const bar = nearestBarFromClick(param);
   if (!bar) return showAlert("游標附近找不到可吸附的 K 棒");
+  if (['text','segment','arrow','rect'].includes(state.drawMode)) return handleExtraClick(param,bar);
   const { layout } = currentLayout();
   const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   if (state.drawMode === "horizontal") {
@@ -633,6 +870,7 @@ function handleChartDrawClick(param) {
 }
 
 async function loadChart(success = false) {
+  closeTextEditor();
   hideAlert(); setLoading(true); saveSelectors();
   const requestId = ++chartRequestId; const requestedScale = activeScale;
   try {
@@ -647,7 +885,7 @@ async function loadChart(success = false) {
     $('verticalDate').min = payload.meta.source_min_date; $('verticalDate').max = payload.meta.source_max_date;
     $("startDate").value = payload.meta.display_start_date;
     $("endDate").value = payload.meta.display_end_date;
-    resetLineEditor(); resetVerticalEditor();
+    resetLineEditor(); resetVerticalEditor(); resetExtraEditor();
     saveSelectors(); createChart(payload); renderDif(); renderMas(); renderPriceLines(); renderVerticalLines(); applyVisibleRange();
     $("sourceBadge").innerHTML = `<i class="bi bi-database-check"></i> ${payload.meta.source_min_date} ～ ${payload.meta.source_max_date}`;
     $("sourceBadge").title = "資料日期採美東交易日（America/New_York）；行情日期上可查看對應台灣收盤時間。";
@@ -712,7 +950,7 @@ async function startKbarUpdate() {
 }
 
 $("maForm").addEventListener("submit", event => { event.preventDefault(); const period = Number($("maPeriod").value); if (!Number.isInteger(period) || period < 2 || period > 500) return showAlert("均線週期必須是 2～500 的整數"); const { layout } = currentLayout(); const existing = layout.mas.find(ma => ma.period === period); if (existing) { existing.color = $("maColor").value; existing.visible = true; } else layout.mas.push({ period, color: $("maColor").value, visible: true }); layout.mas.sort((a,b) => a.period-b.period); saveLayout(layout); renderMas(); });
-$("maList").addEventListener("change", event => { if (!event.target.matches(".ma-visible")) return; const { layout } = currentLayout(); const ma = layout.mas.find(item => item.period === Number(event.target.dataset.period)); ma.visible = event.target.checked; saveLayout(layout); renderMas(); });
+$("maList").addEventListener("change", event => { if (event.target.matches(".ma-style")) { const {layout}=currentLayout(); const ma=layout.mas.find(m=>m.period===Number(event.target.dataset.period)); if(ma && event.target.value!=="" && event.target.checkValidity()){ ma[event.target.dataset.field]=Number(event.target.value); saveLayout(layout); const series=state.maSeries.get(ma.period); series?.applyOptions({color:maStroke(ma),lineWidth:maWidth(ma)}); } return; } if (!event.target.matches(".ma-visible")) return; const { layout } = currentLayout(); const ma = layout.mas.find(item => item.period === Number(event.target.dataset.period)); ma.visible = event.target.checked; saveLayout(layout); renderMas(); });
 $("maList").addEventListener("click", event => { const addButton = event.target.closest(".ma-add-line"); if (addButton) return addMaAsPriceLine(Number(addButton.dataset.period)); const deleteButton = event.target.closest(".ma-delete"); if (!deleteButton) return; const { layout } = currentLayout(); layout.mas = layout.mas.filter(ma => ma.period !== Number(deleteButton.dataset.period)); saveLayout(layout); renderMas(); });
 $("resetMaBtn").addEventListener("click", () => { const { layout } = currentLayout(); layout.mas = structuredClone(DEFAULT_MAS); saveLayout(layout); renderMas(); });
 $("lineForm").addEventListener("submit", event => { event.preventDefault(); const rawPrice = Number($("linePrice").value); if (!Number.isFinite(rawPrice) || rawPrice <= 0) return showAlert("請輸入正確的水平點位"); const price = Number(rawPrice.toFixed(2)); const { layout } = currentLayout(); const values = { price, name: $("lineName").value.trim(), ...formDrawSettings("horizontal") }; rememberDrawSettings("horizontal", values); if (state.editingLineId) { const item = layout.lines.find(line => line.id === state.editingLineId); if (item) Object.assign(item, values); } else layout.lines.unshift({ id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, visible: true, ...values }); saveLayout(layout); renderPriceLines(); resetLineEditor(); hideAlert(); });
@@ -736,6 +974,27 @@ $("market").addEventListener("change", saveSelectors); $("interval").addEventLis
 $("startDate").addEventListener("change", saveSelectors); $("endDate").addEventListener("change", saveSelectors);
 $("fitBtn").addEventListener("click", applyVisibleRange);
 $("downloadChartBtn").addEventListener("click", downloadChartScreenshot);
+installExtraPointer();
+for(const kind of ['text','segment','arrow','rect']) $('draw-'+kind).addEventListener('click',()=>setDrawMode(kind));
+$('extraList').addEventListener('change',e=>{if(!e.target.matches('[data-index]'))return;clearExtraSelection();const {layout}=currentLayout();layout.extras[Number(e.target.dataset.index)].visible=e.target.checked;saveLayout(layout);renderExtras();});
+$('extraList').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  if(b.dataset.edit!==undefined)return editExtraItem(Number(b.dataset.edit));
+  if(b.dataset.delete===undefined)return;
+  resetExtraEditor();clearExtraSelection();const {layout}=currentLayout();layout.extras.splice(Number(b.dataset.delete),1);saveLayout(layout);renderExtras();
+});
+$('cancelExtraEditBtn').addEventListener('click',resetExtraEditor);
+$('extraEditForm').addEventListener('submit',e=>{
+  e.preventDefault();if(!extraEditing)return;
+  const {layout}=currentLayout(), item=layout.extras?.[extraEditing.index];
+  if(extraEditing.key!==layoutKey()||!item||JSON.stringify(item)!==extraEditing.snapshot){resetExtraEditor();return showAlert('標記已變更，請重新選取編輯。');}
+  const index=extraEditing.index;
+  if(item.kind==='text'){
+    const value=$('extraEditText').value.trim();if(!value)return showAlert('請輸入標記文字');
+    item.text=value;item.size=Number($('extraEditSize').value);
+  }else item.width=Number($('extraEditWidth').value);
+  item.color=$('extraEditColor').value;saveLayout(layout);resetExtraEditor();selectExtra(index,item);renderExtras();hideAlert();
+});
 $("drawHorizontalBtn").addEventListener("click", () => setDrawMode("horizontal"));
 $("drawVerticalBtn").addEventListener("click", () => setDrawMode("vertical"));
 $("updateTaiexKbar").addEventListener("change", saveSelectors);
@@ -743,7 +1002,76 @@ $("updateFuturesKbar").addEventListener("change", saveSelectors);
 $("updateKbarBtn").addEventListener("click", startKbarUpdate);
 $("settingsToggleBtn").addEventListener("click", () => setSettingsCollapsed(!state.settingsCollapsed));
 $("expandBtn").addEventListener("click", () => { state.expanded = !state.expanded; $("klinePanel").classList.toggle("panel-expanded", state.expanded); document.body.classList.toggle("panel-open", state.expanded); $("expandBtn").querySelector("i").className = state.expanded ? "bi bi-x-lg" : "bi bi-arrows-fullscreen"; setTimeout(() => state.chart?.resize($("klineChart").clientWidth, $("klineChart").clientHeight), 220); });
-document.addEventListener("keydown", event => { if (event.key !== "Escape") return; if (state.drawMode) setDrawMode(state.drawMode); else if (state.expanded) $("expandBtn").click(); });
+// Internal drawing clipboard, scoped to this page session and chart layout.
+let extraClipboard = null;
+function copyExtraShortcut(event, shortcut) {
+  if (textEditor || extraDrag || state.drawMode || !state.chart || !state.candle || !state.payload || event.shiftKey || event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
+  const {layout} = currentLayout();
+  const items = layout.extras || [];
+  const index = selectedExtraIndex(items);
+  const key = extraHistoryKey();
+  if (shortcut === 'c' || shortcut === 'x' || shortcut === 'd') {
+    if (index < 0) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (shortcut !== 'd') {
+      extraClipboard = {key, item: structuredClone(items[index]), count: 0};
+      if (shortcut === 'x') {
+        resetExtraEditor(); items.splice(index, 1); clearExtraSelection(); saveLayout(layout); renderExtras();
+      }
+      return;
+    }
+  } else if (!extraClipboard || extraClipboard.key !== key) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  const source = shortcut === 'd' ? items[index] : extraClipboard.item;
+  const count = shortcut === 'd' ? 1 : extraClipboard.count + 1;
+  const item = structuredClone(source);
+  const bars = state.payload.bars || [], scale = state.chart.timeScale();
+  const anchors = [item.a, item.b].filter(Boolean);
+  const indices = anchors.map(a => bars.findIndex(b => chartTimeKey(b.time) === chartTimeKey(a.time)));
+  if (!anchors.length || indices.some(i => i < 0)) return;
+  const x = scale.timeToCoordinate(anchors[0].time);
+  const logical = x === null ? null : scale.coordinateToLogical(x + 18 * count);
+  const desired = Number.isFinite(logical) ? Math.max(1, Math.round(logical - indices[0])) : count;
+  const shift = Math.min(desired, bars.length - 1 - Math.max(...indices));
+  const prices = anchors.map(a => {
+    const y = state.candle.priceToCoordinate(a.price);
+    return y === null ? null : state.candle.coordinateToPrice(y + 18 * count);
+  });
+  if (prices.some(p => !Number.isFinite(p))) return;
+  anchors.forEach((a,i) => { a.time = bars[indices[i]+shift].time; a.price = prices[i]; });
+  resetExtraEditor();
+  layout.extras ||= []; layout.extras.unshift(item);
+  saveLayout(layout); selectExtra(0,item); renderExtras();
+  if (shortcut === 'v') extraClipboard.count = count;
+}
+
+document.addEventListener("keydown", event => {
+  if(event.isComposing || event.defaultPrevented)return;
+  const shortcut = event.key.toLowerCase();
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && ['c','v','x','d'].includes(shortcut)) {
+    copyExtraShortcut(event, shortcut); return;
+  }
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && (shortcut === 'z' || shortcut === 'y')) {
+    if (textEditor || event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
+    event.preventDefault();
+    replayExtraHistory(shortcut === 'y' || event.shiftKey);
+    return;
+  }
+  if(event.key==='Delete'||event.key==='Backspace'){
+    if(textEditor || state.drawMode || event.ctrlKey || event.metaKey || event.altKey || event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))return;
+    const {layout}=currentLayout();const index=selectedExtraIndex(layout.extras||[]);
+    if(index<0)return;
+    event.preventDefault();cancelExtraDrag();layout.extras.splice(index,1);clearExtraSelection();saveLayout(layout);renderExtras();return;
+  }
+  if(event.key!=="Escape")return;
+  if(textEditor){closeTextEditor();return;}
+  if(extraDrag){cancelExtraDrag();return;}
+  if(state.drawMode)setDrawMode(state.drawMode);
+  else if(extraSelection)clearExtraSelection();
+  else if(state.expanded)$("expandBtn").click();
+});
 
 function selectSettingsTab(selected) {
   for (const [name, tab, panel] of [['subplot', 'subplotTab', 'subplotSettings'], ['annotation', 'annotationTab', 'annotationSettings']]) {
@@ -837,3 +1165,25 @@ async function importPresetLevels() {
 $('importPresetLevelsBtn').addEventListener('click', importPresetLevels);
 for (const id of ['market', 'interval']) $(id).addEventListener('change', updatePresetControls);
 updatePresetControls();
+
+// Remember free-drawing defaults independently of symbol and chart interval.
+(function initExtraStyleMemory() {
+  const key = 'investDashboard.freeDrawing.defaults.v1';
+  const ids = ['extraColor', 'extraWidth', 'extraSize'];
+  const fields = ids.map(id => $(id));
+  function restore() {
+    const saved = storageObject(key);
+    fields.forEach(field => {
+      const value = saved[field.id];
+      if (typeof value !== 'string') return;
+      if (field.type === 'color' ? /^#[0-9a-f]{6}$/i.test(value) : Array.from(field.options).some(option => option.value === value)) field.value = value;
+    });
+  }
+  function persist() {
+    try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(fields.map(field => [field.id, field.value])))); } catch (error) { console.warn('Unable to save drawing defaults', error); }
+  }
+  restore();
+  fields.forEach(field => { field.addEventListener('input', persist); field.addEventListener('change', persist); });
+  window.addEventListener('storage', event => { if (event.key === key) restore(); });
+  window.addEventListener('pageshow', restore);
+})();

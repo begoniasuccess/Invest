@@ -10,6 +10,7 @@
   <link href="{{ url_for('static', path='/app.css') }}?v=20261113-journal" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"></script>
   <script src="{{ url_for('static', path='/navigation.js') }}?v=20261114-research-lab"></script>
+  <link href="{{ url_for('static', path='/drawing_ui.css') }}?v=20261130-extra-clipboard1" rel="stylesheet">
 </head>
 <body data-page="kline">
   <header class="mobile-nav-bar"><button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="開啟選單"><i class="bi bi-list"></i></button><a class="mobile-brand" href="/"><span class="brand-mark"><i class="bi bi-graph-up-arrow"></i></span><span>Yu Invest</span></a></header>
@@ -67,7 +68,7 @@
           <div><span class="panel-kicker">PRICE ACTION</span><h2 id="chartTitle">互動式 K 線</h2></div>
 
           <div id="drawModeHint" class="draw-mode-hint d-none"></div>
-          <div class="panel-actions"><div class="draw-tools" role="group" aria-label="直接在圖上畫線"><button id="drawHorizontalBtn" class="draw-mode-btn" type="button" title="在圖上點擊新增水平線" aria-pressed="false"><i class="bi bi-dash-lg"></i><span>水平</span></button><button id="drawVerticalBtn" class="draw-mode-btn" type="button" title="在圖上點擊新增垂直線" aria-pressed="false"><i class="bi bi-distribute-horizontal"></i><span>垂直</span></button></div><button id="downloadChartBtn" class="icon-btn" title="下載目前 K 線截圖"><i class="bi bi-camera"></i></button><button id="settingsToggleBtn" class="icon-btn" title="收合右側設定"><i class="bi bi-layout-sidebar-inset-reverse"></i></button><button id="fitBtn" class="icon-btn" title="顯示完整期間"><i class="bi bi-arrows-angle-expand"></i></button><button id="expandBtn" class="icon-btn expand-btn" title="沉浸模式"><i class="bi bi-arrows-fullscreen"></i></button></div>
+          <div class="panel-actions"><div class="draw-tools" role="group" aria-label="直接在圖上畫線"><button id="drawHorizontalBtn" class="draw-mode-btn" type="button" title="在圖上點擊新增水平線" aria-pressed="false"><i class="bi bi-dash-lg"></i><span>水平</span></button><button id="drawVerticalBtn" class="draw-mode-btn" type="button" title="在圖上點擊新增垂直線" aria-pressed="false"><i class="bi bi-distribute-horizontal"></i><span>垂直</span></button></div><div class="draw-tools free-draw-tools" role="group" aria-label="自由標記工具"><button id="draw-text" class="draw-mode-btn" type="button" title="文字" aria-label="文字" aria-pressed="false"><i class="bi bi-type" aria-hidden="true"></i></button><button id="draw-segment" class="draw-mode-btn" type="button" title="斜線" aria-label="斜線" aria-pressed="false"><i class="bi bi-slash-lg" aria-hidden="true"></i></button><button id="draw-arrow" class="draw-mode-btn" type="button" title="箭頭" aria-label="箭頭" aria-pressed="false"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></button><button id="draw-rect" class="draw-mode-btn" type="button" title="框選" aria-label="框選" aria-pressed="false"><i class="bi bi-square" aria-hidden="true"></i></button></div><button id="downloadChartBtn" class="icon-btn" title="下載目前 K 線截圖"><i class="bi bi-camera"></i></button><button id="settingsToggleBtn" class="icon-btn" title="收合右側設定"><i class="bi bi-layout-sidebar-inset-reverse"></i></button><button id="fitBtn" class="icon-btn" title="顯示完整期間"><i class="bi bi-arrows-angle-expand"></i></button><button id="expandBtn" class="icon-btn expand-btn" title="沉浸模式"><i class="bi bi-arrows-fullscreen"></i></button></div>
         </div>
         <div class="kline-workspace">
           <section class="kline-chart-section">
@@ -85,7 +86,18 @@
               <button id="annotationTab" type="button" role="tab" aria-controls="annotationSettings" aria-selected="false">標示設定</button>
             </div>
             <div id="subplotSettings" role="tabpanel" aria-labelledby="subplotTab">
-            <section class="setting-block"><div class="setting-title"><span>成交量副圖</span><label class="form-check form-switch mb-0"><input id="volumeVisible" class="form-check-input" type="checkbox" checked aria-label="顯示成交量"><span>顯示</span></label></div></section>
+            <section class="setting-block"><div class="setting-title"><span><i class="bi bi-bar-chart"></i> 成交量副圖</span><label class="form-check form-switch mb-0"><input id="volumeVisible" class="form-check-input" type="checkbox" checked aria-label="顯示成交量"><span>顯示</span></label></div>
+              <div class="setting-content">
+                <label class="form-check form-switch mb-2"><input id="volumeMaVisible" class="form-check-input" type="checkbox" checked><span>顯示成交量 MA</span></label>
+                <form id="volumeMaForm" class="setting-form ma-form">
+                  <div><label for="volumeMaPeriod">週期</label><input id="volumeMaPeriod" type="number" class="form-control" min="2" max="500" value="20" required></div>
+                  <div><label for="volumeMaColor">顏色</label><input id="volumeMaColor" type="color" class="form-control form-control-color" value="#22c55e"></div>
+                  <button class="btn btn-primary" type="submit" aria-label="新增成交量均線"><i class="bi bi-plus-lg"></i></button>
+                </form>
+                <div id="volumeMaList" class="setting-list"></div>
+                <button id="resetVolumeMaBtn" type="button" class="btn btn-sm btn-link">恢復預設</button>
+              </div>
+            </section>
             <section class="setting-block">
               <div class="setting-title"><span><i class="bi bi-graph-up"></i> MACD 副圖</span><label class="form-check form-switch mb-0"><input id="difVisible" class="form-check-input" type="checkbox" aria-label="顯示 MACD 副圖"><span>顯示</span></label></div>
               
@@ -135,7 +147,26 @@
               <div id="verticalList" class="setting-list"></div>
             </div></details>
 
-            <div class="chart-help"><i class="bi bi-mouse"></i><span>可輸入點位／日期，或用圖表上方的水平、垂直模式直接點圖吸附 K 棒；按 Esc 離開畫線模式。線條設定會沿用上一次選擇。</span></div>
+            <details class="setting-block setting-collapsible" data-setting-section="extras">
+              <summary class="setting-summary"><span><i class="bi bi-pencil-square"></i> 自由標記</span></summary>
+              <div class="setting-content">
+                <div class="setting-form extra-style-form">
+                  <div><label for="extraColor">顏色</label><input id="extraColor" type="color" class="form-control form-control-color" value="#facc15"></div>
+                  <div><label for="extraWidth">粗細</label><select id="extraWidth" class="form-select"><option value="1">1px</option><option value="2" selected>2px</option><option value="3">3px</option><option value="4">4px</option></select></div>
+                  <div><label for="extraSize">字級</label><select id="extraSize" class="form-select"><option value="12">12px</option><option value="16" selected>16px</option><option value="20">20px</option><option value="24">24px</option><option value="32">32px</option></select></div>
+                </div>
+                <p class="extra-style-note"><i class="bi bi-info-circle"></i><span>上方為新增標記的預設樣式；點擊下方鉛筆可編輯既有標記。</span></p>
+                <form id="extraEditForm" class="setting-form line-form d-none">
+                  <div class="setting-form-actions"><strong id="extraEditTitle">編輯標記</strong></div>
+                  <div id="extraEditTextRow"><label for="extraEditText">文字</label><input id="extraEditText" class="form-control" maxlength="120"></div>
+                  <div><label for="extraEditColor">顏色</label><input id="extraEditColor" type="color" class="form-control form-control-color"></div>
+                  <div id="extraEditWidthRow"><label for="extraEditWidth">粗細 (px)</label><input id="extraEditWidth" type="number" min="1" max="4" step="1" class="form-control"></div>
+                  <div id="extraEditSizeRow"><label for="extraEditSize">字級 (px)</label><input id="extraEditSize" type="number" min="8" max="96" step="1" class="form-control"></div>
+                  <div class="setting-form-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-check2 me-1"></i>儲存變更</button><button id="cancelExtraEditBtn" class="btn btn-outline-secondary" type="button">取消</button></div>
+                </form>
+                <div id="extraList" class="setting-list"></div>
+              </div>
+            </details><div class="chart-help"><i class="bi bi-mouse"></i><span>可輸入點位／日期，或用圖表上方的水平、垂直模式直接點圖吸附 K 棒；按 Esc 離開畫線模式。線條設定會沿用上一次選擇。</span></div>
             </div>
           </aside>
         </div>
@@ -146,6 +177,6 @@
 
   <div id="loadingOverlay" class="loading-overlay d-none"><div class="loading-card"><div class="spinner-border text-primary"></div><div id="loadingText">正在載入 K 線資料…</div></div></div>
   <script src="{{ url_for('static', path='/level_labels.js') }}?v=20260929-2"></script>
-  <script src="{{ url_for('static', path='/kline.js') }}?v=20261115-preset-levels"></script>
+  <script src="{{ url_for('static', path='/kline.js') }}?v=20261130-extra-clipboard1"></script>
 </body>
 </html>

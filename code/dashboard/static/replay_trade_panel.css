@@ -1,0 +1,56 @@
+/* Replay-only trading workspace. The chart and its resize handle stay in normal flow. */
+.pt-panel{min-width:0;border:1px solid #cbd5e1;background:#fff;border-radius:10px;overflow:hidden;color:#24364c;box-shadow:0 5px 20px rgba(15,23,42,.12)}
+#ptPanel[hidden],#ptPanel [hidden]{display:none!important}
+.pt-panel:not(.pt-floating){margin:12px 16px 16px}
+.pt-panel.pt-floating{position:fixed;z-index:65;left:auto;right:16px;top:88px;width:min(510px,calc(100vw - 16px));max-height:calc(100dvh - 16px);display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(15,23,42,.25)}
+.pt-panel-header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#edf2f8;border-bottom:1px solid #cbd5e1;min-height:40px}
+.pt-floating .pt-panel-header{cursor:grab;touch-action:none;user-select:none}.pt-floating.pt-dragging .pt-panel-header{cursor:grabbing}
+.pt-panel-title{font-weight:700;font-size:.9rem;white-space:nowrap}.pt-panel-title span{font-size:.7rem;color:#64748b;font-weight:400;margin-left:4px}
+.pt-window-actions{display:flex;gap:4px;flex:none}.pt-window-actions .btn{font-size:.75rem;padding:2px 8px;min-width:28px}
+.pt-panel-content{min-height:0;display:flex;flex-direction:column;overflow:hidden}.pt-live-bar{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;padding:8px 12px;background:#fff;border-bottom:1px solid #e2e8f0;font-size:.8rem}.pt-live-quote{font-weight:700;font-variant-numeric:tabular-nums}.pt-live-bar #ptModeHint{flex-basis:100%;font-size:.72rem}.pt-tabs{flex:none;display:flex;overflow-x:auto;background:#f8fafc;border-bottom:1px solid #dbe4ee}.pt-tabs button{flex:1 0 auto;border:0;border-bottom:2px solid transparent;padding:8px 10px;background:none;color:#536782;font-size:.83rem;font-weight:600;white-space:nowrap}.pt-tabs button[aria-selected=true]{color:#1d4ed8;border-bottom-color:#2563eb;background:#fff}
+.pt-panel-body{min-height:0;overflow:auto;overscroll-behavior:contain}.pt-panel .paper-ticket,.pt-panel .paper-section{padding:10px 12px;border:0;background:white}.pt-panel .paper-fields{gap:7px 10px;margin-top:8px}.pt-panel .paper-fields>div{flex-basis:125px}.pt-panel .paper-fields>div.paper-wide{flex-basis:190px}.pt-panel .paper-fields>div.paper-action{flex:0 0 auto}.pt-panel .paper-fields .form-control,.pt-panel .paper-fields .form-select{min-height:32px;font-size:.8rem;padding-block:4px}.pt-panel .paper-fields .btn{font-size:.8rem;padding:5px 9px}.pt-panel .paper-action .paper-buy,.pt-panel .paper-action .paper-sell{min-width:88px;min-height:38px;font-weight:700}.pt-panel .paper-fields label{font-size:.75rem}.pt-panel .paper-scroll{max-width:100%;overflow:auto}.pt-panel .paper-stats{gap:7px;grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}.pt-panel .paper-stat{padding:8px}.pt-panel .paper-stat strong{font-size:1rem}.pt-panel-status{flex:none;margin:0;padding:8px 12px;border-top:1px solid #e2e8f0;background:#f8fafc;max-height:6em;overflow:auto}.pt-account-settings,.pt-help{font-size:.78rem}.pt-account-settings{border:1px solid #e2e8f0;border-radius:6px;padding:6px 8px}.pt-help{margin-top:8px}.pt-panel details summary{cursor:pointer;font-size:.78rem;color:#526782}
+.pt-panel.pt-floating .pt-panel-content{flex:1 1 auto}.pt-panel.pt-floating .pt-panel-body{flex:1 1 auto}.pt-panel:not(.pt-floating) .pt-panel-body{max-height:65vh}
+@media(max-width:600px){.pt-panel:not(.pt-floating){margin:8px}.pt-panel-title span{display:none}.pt-panel.pt-floating{width:calc(100vw - 16px)}.pt-panel .paper-fields>div{flex-basis:calc(50% - 10px)}.pt-panel .paper-fields>div.paper-wide{flex-basis:100%}}
+/* Dedicated playback clocks: bar start is distinct from the replay cursor. */
+.replay-player-clock{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;margin-bottom:8px;padding:7px 10px;background:#f3f6fa;border:1px solid #dbe4ee;border-radius:6px;color:#24364c}
+.replay-player-clock>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
+.replay-player-clock span{font-size:.75rem;color:#64748b}.replay-player-clock strong{font-size:1.05rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pt-panel.pt-floating{box-sizing:border-box;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+.pt-panel.pt-floating:not(.pt-minimized){padding-bottom:17px}
+.pt-panel.pt-floating .pt-panel-header{min-width:0}.pt-panel-title{overflow:hidden;text-overflow:ellipsis}
+.pt-panel.pt-floating .pt-panel-content{min-height:0}.pt-panel.pt-floating .pt-panel-body{min-height:0}
+.pt-resize{display:none;position:absolute;bottom:0;width:19px;height:17px;padding:0;border:0;background:transparent;touch-action:none;z-index:2;color:#64748b}
+.pt-floating:not(.pt-minimized) .pt-resize{display:block}.pt-resize-right{right:0;cursor:nwse-resize}.pt-resize-left{left:0;cursor:nesw-resize}
+.pt-resize::after{content:'';position:absolute;bottom:3px;width:10px;height:10px;border-bottom:2px solid currentColor}.pt-resize-right::after{right:3px;border-right:2px solid currentColor}.pt-resize-left::after{left:3px;border-left:2px solid currentColor}
+.pt-resize:hover,.pt-resize:focus-visible{color:#2563eb;background:#e2e8f0}.pt-resizing{user-select:none}
+
+/* Align both clocks as one group, including wrapped rows on narrow screens. */
+.replay-player-clock.clock-align-left>div{justify-content:flex-start;text-align:left}
+.replay-player-clock.clock-align-center>div{justify-content:center;text-align:center}
+.replay-player-clock.clock-align-right>div{justify-content:flex-end;text-align:right}
+
+/* Clock alignment: overlay control, never consumes player layout space. */
+.replay-player-clock{position:relative}
+.replay-player-clock .replay-clock-align-control{position:absolute;z-index:2;right:4px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid #d4dbe3;border-radius:5px;background:rgba(226,232,240,.92);color:#64748b;opacity:0;pointer-events:none;transition:opacity .12s ease;box-sizing:border-box;font-size:14px}
+.replay-player-clock.clock-align-right .replay-clock-align-control{right:auto;left:4px}
+.replay-player-clock:hover .replay-clock-align-control,.replay-player-clock:focus-within .replay-clock-align-control{opacity:1;pointer-events:auto}
+.replay-player-clock .replay-clock-align-control:hover{background:#e2e8f0;color:#334155}
+.replay-clock-align-control select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0;padding:0}
+.replay-clock-align-control:focus-within{outline:2px solid #94a3b8;outline-offset:1px}
+@media (hover:none),(pointer:coarse){.replay-player-clock .replay-clock-align-control{opacity:1;pointer-events:auto}}
+@media (prefers-reduced-motion:reduce){.replay-clock-align-control{transition:none!important}}
+
+/* Non-blocking broker-style confirmation and execution reports. */
+.pt-confirm-dialog {position:fixed;z-index:1100;right:16px;top:70px;width:min(390px,calc(100vw - 32px));max-height:calc(100dvh - 90px);overflow:auto;padding:16px;border:1px solid var(--bs-border-color,#cbd5e1);border-radius:8px;background:var(--bs-body-bg,#fff);color:var(--bs-body-color,#212529);box-shadow:0 8px 28px #0003;}
+.pt-confirm-dialog[hidden]{display:none!important;}
+.pt-confirm-text,.pt-toast-detail{white-space:pre-line;overflow-wrap:anywhere;font-size:.85rem;}
+.pt-toast-stack{position:fixed;z-index:1090;right:16px;bottom:16px;width:min(340px,calc(100vw - 32px));max-height:70vh;display:flex;flex-direction:column;gap:7px;overflow:auto;pointer-events:none;}
+.pt-toast{pointer-events:none;background:var(--bs-body-bg,#fff);color:var(--bs-body-color,#212529);border:1px solid var(--bs-border-color,#cbd5e1);border-left:4px solid #64748b;border-radius:7px;box-shadow:0 4px 15px #0002;padding:9px 12px;}
+.pt-toast-buy,.pt-toast-error{border-left-color:#dc3545;}.pt-toast-sell{border-left-color:#198754;}
+.pt-toast-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.9rem;}.pt-toast-close{pointer-events:auto;border:0;background:transparent;color:inherit;font-size:1.2rem;line-height:1;cursor:pointer;}
+/* Reports can be repositioned without blocking chart interaction. */
+.pt-toast-drag{pointer-events:auto;cursor:grab;touch-action:none;user-select:none;flex:1;min-width:0;}
+.pt-toast-drag:active{cursor:grabbing;}
+.pt-toast-reset{font-size:.7rem;padding:1px 6px;}
+
+.pt-product-choices{margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:6px;font-size:.78rem}.pt-product-choices[hidden]{display:none}.pt-product-choices .form-check{margin-bottom:4px}

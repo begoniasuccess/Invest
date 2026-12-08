@@ -100,12 +100,91 @@ def delete(journal_id, expected_updated_at):
         if expected_updated_at != row['updated_at']: raise ValueError('日記已在其他視窗修改，請重新開啟後再刪除')
         cur.execute('DELETE FROM paper_trade.journals WHERE id=%s',(journal_id,));conn.commit();return {'deleted':journal_id}
 
+def youtube_video_id(url):
+    """Only public YouTube URL shapes; never allow arbitrary iframe sources."""
+    from urllib.parse import urlsplit, parse_qs
+    import re
+    try:
+        parts=urlsplit(url.strip())
+        if parts.scheme!='https' or parts.username or parts.password or parts.port not in (None,443):
+            return None
+        host=(parts.hostname or '').lower()
+        if host in ('youtube.com','www.youtube.com','m.youtube.com'):
+            if parts.path=='/watch':
+                video=parse_qs(parts.query).get('v',[''])[0]
+            else:
+                m=re.fullmatch(r'/(?:shorts|embed|live)/([A-Za-z0-9_-]{11})/?',parts.path)
+                video=m.group(1) if m else ''
+        elif host=='youtu.be':
+            video=parts.path.strip('/')
+        elif host in ('youtube-nocookie.com','www.youtube-nocookie.com'):
+            m=re.fullmatch(r'/embed/([A-Za-z0-9_-]{11})/?',parts.path)
+            video=m.group(1) if m else ''
+        else:
+            return None
+        return video if re.fullmatch(r'[A-Za-z0-9_-]{11}',video) else None
+    except (ValueError,UnicodeError):
+        return None
+
 def render_markdown(body):
     # Raw HTML disabled, unsafe URL protocols rejected by markdown-it.
     from markdown_it import MarkdownIt
     from html import escape
-    from dashboard.journal_media import local_video_url
+    from dashboard.journal_media import local_video_url, PREFIX, valid_name
     md=MarkdownIt('commonmark',{'html':False,'breaks':True}).enable(['table','strikethrough'])
+    # Explicit single-line shortcode: @[YouTube](https://youtu.be/VIDEO_ID)
+    # Invalid/untrusted URLs remain escaped literal Markdown; raw HTML stays off.
+    import re
+    def youtube_rule(state,startLine,endLine,silent):
+        line_start=state.bMarks[startLine]+state.tShift[startLine]
+        line_end=state.eMarks[startLine]
+        line=state.src[line_start:line_end].strip()
+        match=re.fullmatch(r'@\[YouTube\]\((https://[^\s<>]+)\)',line,re.IGNORECASE)
+        if not match: return False
+        video=youtube_video_id(match.group(1))
+        if not video: return False
+        if silent: return True
+        token=state.push('youtube_embed','div',0)
+        token.block=True
+        token.content=video
+        state.line=startLine+1
+        return True
+    # Local PDF embed shortcode. Markdown raw HTML stays disabled.
+    def pdf_rule(state,startLine,endLine,silent):
+        line_start=state.bMarks[startLine]+state.tShift[startLine]
+        line_end=state.eMarks[startLine]
+        line=state.src[line_start:line_end].strip()
+        match=re.fullmatch(r'@\[PDF\]\((/api/journal-media/files/[^\s()]+\.pdf)\)',line,re.IGNORECASE)
+        if not match: return False
+        from urllib.parse import unquote
+        candidate=match.group(1)
+        name=unquote(candidate[len(PREFIX):]) if candidate.startswith(PREFIX) else ''
+        if not valid_name(name) or not name.lower().endswith('.pdf'): return False
+        if silent: return True
+        token=state.push('journal_pdf_embed','div',0)
+        token.block=True
+        token.content=candidate
+        state.line=startLine+1
+        return True
+    md.block.ruler.before('paragraph','journal_pdf_embed',pdf_rule)
+    def pdf_render(tokens,idx,options,env):
+        url=escape(tokens[idx].content,quote=True)
+        view_url=url.replace('/api/journal-media/files/','/api/journal-media/pdf-view/',1)
+        return ('<section class="journal-pdf-embed" data-pdf-url="'+url+'">'
+                '<header class="journal-pdf-embed-header"><strong>PDF 附件</strong>'
+                '<a href="'+url+'" target="_blank" rel="noopener noreferrer">開啟原始 PDF</a></header>'
+                '<iframe src="'+view_url+'#toolbar=1" title="內嵌 PDF 文件" loading="lazy"></iframe>'
+                '</section>\n')
+    md.renderer.rules['journal_pdf_embed']=pdf_render
+    md.block.ruler.before('paragraph','youtube_embed',youtube_rule)
+    def youtube_render(tokens,idx,options,env):
+        video=tokens[idx].content  # Already strict 11-char video id.
+        return ('<div class="journal-youtube"><iframe class="journal-embed-frame" loading="lazy" '
+                'src="https://www.youtube-nocookie.com/embed/'+video+'" '
+                'title="YouTube 影片" referrerpolicy="strict-origin-when-cross-origin" '
+                'allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; web-share" '
+                'allowfullscreen></iframe></div>\n')
+    md.renderer.rules['youtube_embed']=youtube_render
     default_image=md.renderer.rules['image']
     def image_rule(tokens, idx, options, env):
         token=tokens[idx]; src=token.attrGet('src') or ''

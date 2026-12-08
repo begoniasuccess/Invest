@@ -16,7 +16,7 @@ function makeBrowser(){
   const chart={addSeries(kind,options){opts.push({kind,options});return {...series};},panes(){return [];},subscribeCrosshairMove(){},subscribeClick(){},timeScale(){return ts;},resize(){},remove(){}};
   const LC={createChart:()=>{chartCreations++;return chart;},CandlestickSeries:'candle',LineSeries:'line',HistogramSeries:'hist',CrosshairMode:{Normal:0}};
   const window={LightweightCharts:LC,ReplayCore:{ReplayEngine,ma,macd},PriceLevelLabels:class{schedule(){} destroy(){} setItems(items){this.items=items;}},addEventListener(k,fn){listeners[k]=fn;},confirm:()=>true};
-  const context={window,document:{getElementById:$,createElement:el,addEventListener(){}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},performance:{now:()=>3000},ResizeObserver:class{observe(){} disconnect(){}},requestAnimationFrame(fn){frames.push(fn);},AbortController,setTimeout,clearTimeout,console:{error(){}},URLSearchParams,Intl,Date,fetch:async url=>({ok:true,json:async()=>url.includes('/init?')?{event_start:'2026-11-10T08:45:00',start_ms:start,end_ms:start+60000,history:[],volume_available:true,resolution:'tick'}:{events:[[start,start/1000,100,100,100,100,1],[start+1000,start/1000,101,101,101,101,1]]}})};
+  const context={window,document:{getElementById:$,createElement:el,addEventListener(){}},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},performance:{now:()=>3000},ResizeObserver:class{observe(){} disconnect(){}},requestAnimationFrame(fn){frames.push(fn);},AbortController,setTimeout,clearTimeout,console:{error(){}},URLSearchParams,Intl,Date,fetch:async url=>({ok:true,json:async()=>url.includes('/init?')?{event_start:'2026-11-10T08:45:00',start_ms:start,end_ms:start+60000,history:[],volume_available:true,resolution:'tick'}:{events:[[start,start/1000,100,100,100,100,1],[start+1000,start/1000,101,101,101,101,1],[start+60000,(start+60000)/1000,102,102,102,102,1]]}})};
   vm.runInNewContext(script,context);
   // Use the same interval for every simulated reopen.
   $('end').value='2026-11-10T08:46:00';
@@ -24,7 +24,8 @@ function makeBrowser(){
 }
 (async()=>{
   let b=makeBrowser();await b.load();assert.equal(b.$('sourceBadge').textContent,'TX 202611 日盤 · 逐筆成交');
-  b.$('step').onclick();
+  assert.equal(b.$('replayBarClock').textContent,'2026-11-10 08:45');assert.equal(b.$('replayPlayerClock').textContent,'2026-11-10 08:45:00');
+  b.$('step').onclick();assert.equal(b.$('replayBarClock').textContent,'2026-11-10 08:45');assert.equal(b.$('replayPlayerClock').textContent,'2026-11-10 08:45:01');
   b.$('linePrice').value='101';b.$('lineName').value='支撐';b.$('lineForm').onsubmit({preventDefault(){}});
   assert.equal(b.$('lineList').children.length,1);
   b.$('lineKind').value='v';b.$('lineTime').value='2026-11-10T08:45:00';b.$('lineName').value='開盤';b.$('lineForm').onsubmit({preventDefault(){}});
@@ -49,6 +50,7 @@ function makeBrowser(){
   // A broken paper-trade UI must not stop replay frames.
   b.window.ReplayPaper={onClock(){throw new Error('injected paper UI failure');}};b.runFrame(6000);assert.match(b.$('clock').textContent,/08:45:04/);assert.match(b.$('play').textContent,/暫停/);
   b.runFrame(7000);assert.match(b.$('clock').textContent,/08:45:05/);
-  b.$('reset').onclick();assert.match(b.$('clock').textContent,/08:45:00/);
+  b.$('seek').value='60';b.$('seek').oninput();assert.equal(b.$('replayBarClock').textContent,'2026-11-10 08:46');assert.equal(b.$('replayPlayerClock').textContent,'2026-11-10 08:46:00');
+  b.$('reset').onclick();assert.match(b.$('clock').textContent,/08:45:00/);assert.equal(b.$('replayBarClock').textContent,'2026-11-10 08:45');
   console.log('Replay render failure recovery / paper UI isolation tests passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

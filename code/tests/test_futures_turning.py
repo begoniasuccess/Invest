@@ -19,11 +19,19 @@ class TurningTests(unittest.TestCase):
 
     def test_immediate_left_flat_does_not_qualify(self):
         rows=[bar(0,11,20,17,0),bar(1,10,20,18,1)]
-        self.assertIsNone(find_turning(rows,previous_direction=-1))
+        self.assertEqual(find_turning(rows,previous_direction=-1),18)
 
     def test_second_low(self):
         rows=[bar(0,11,20,17,1),bar(1,10,21,18,1)]
-        self.assertEqual(find_turning(rows,previous_direction=-1),17)
+        self.assertEqual(find_turning(rows,previous_direction=-1),18)
+
+    def test_absolute_low_turning_up_never_falls_back_to_second_low(self):
+        rows=[bar(0,11,20,17,1),bar(1,10,21,18,1),bar(2,12,22,19,-1)]
+        self.assertEqual(find_turning(rows,previous_direction=-1),18)
+
+    def test_absolute_high_turning_down_never_falls_back_to_second_high(self):
+        rows=[bar(0,10,29,20,-1),bar(1,9,30,19,-1),bar(2,8,28,18,1)]
+        self.assertEqual(find_turning(rows,False,previous_direction=1),19)
 
     def test_ties_earliest_qualifying(self):
         rows=[bar(0,10,20,17,1),bar(1,10,20,18,1)]
@@ -52,10 +60,10 @@ class TurningTests(unittest.TestCase):
         constant=calculate_bars([dict(close=100)]*40)
         self.assertEqual(constant[-1]['direction'],0)
 
-    def test_incomplete_or_open_session_null(self):
+    def test_incomplete_or_open_session_is_not_emitted(self):
         rows=[bar(0,10,20,17,1),bar(60,11,21,18,-1)]
-        self.assertEqual(session_results(rows,datetime(2026,10,2,13,44),-1)[0][2:],(None,None))
-        self.assertEqual(session_results(rows[:1],datetime(2026,10,3),-1)[0][2:],(None,None))
+        self.assertEqual(session_results(rows,datetime(2026,10,2,13,44),-1),[])
+        self.assertEqual(session_results(rows[:1],datetime(2026,10,3),-1),[])
         self.assertEqual(session_results(rows,datetime(2026,10,2,14),-1)[0][2],17)
 
     def test_settlement_day_1330_close_is_complete(self):
@@ -71,10 +79,7 @@ class TurningTests(unittest.TestCase):
         rows=[bar(0,10,20,17,1),bar(56,11,21,18,-1)]
         for row in rows:
             row['is_settlement_day']=False
-        self.assertEqual(
-            session_results(rows,datetime(2026,10,2,14),-1)[0][2:],
-            (None,None),
-        )
+        self.assertEqual(session_results(rows,datetime(2026,10,2,14),-1),[])
 
     def test_night_date_and_boundary(self):
         rows=[bar(0,10,20,17,1,session='after_market'),bar(1,11,21,18,-1,session='after_market')]
