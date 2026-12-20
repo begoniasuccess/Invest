@@ -25,6 +25,7 @@ from dashboard.paper_trade_api import router as paper_trade_router
 from dashboard.journal_api import router as journal_router
 from dashboard.journal_media import router as journal_media_router
 from dashboard.research_lab_api import router as research_lab_router
+from dashboard.daily_api import router as daily_router
 from dashboard.margin_maintenance_service import build_margin_maintenance_payload
 from dashboard.yu_level_chart_service import load_yu_chart_date_bounds, load_yu_chart_levels
 from dashboard.night_bucket_service import (
@@ -60,6 +61,12 @@ app.include_router(paper_trade_router)
 app.include_router(journal_router)
 app.include_router(journal_media_router)
 app.include_router(research_lab_router)
+app.include_router(daily_router)
+
+
+@app.get("/daily-center")
+def daily_center(request: Request):
+    return templates.TemplateResponse(request=request, name="daily_center.html", context={})
 
 @app.get("/research-lab", response_class=HTMLResponse)
 async def research_lab_page(request: Request):
@@ -585,6 +592,18 @@ async def begin_report_update(request: ReportUpdateRequest | None = None):
         return start_report_update(
             request.modules if request else None,
             force=request.force if request else False,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/report-update/automatic")
+async def automatic_report_update(request: ReportUpdateRequest | None = None):
+    """No body resumes a saved job only. Never default to a new report."""
+    try:
+        return start_report_update(
+            request.modules if request else None,
+            force=request.force if request else False, automatic=True,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

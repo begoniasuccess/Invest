@@ -7,6 +7,7 @@
   ];
   const ITEMS = [
     { id: "distribution", href: "/distribution", icon: "bi-bar-chart-line", label: "級距統計", group: "tw" },
+    { id: "daily-center", href: "/daily-center", icon: "bi-calendar-check", label: "日報自動化中心", group: "tw" },
     { id: "cycles", href: "/cycles", icon: "bi-calendar3", label: "週期統計", group: "tw" },
     { id: "night-bucket", href: "/night-bucket", icon: "bi-moon-stars", label: "夜盤分層分析", group: "tw" },
     { id: "margin-maintenance", href: "/margin-maintenance", icon: "bi-percent", label: "融資維持率", group: "tw" },
@@ -58,6 +59,11 @@
     const raw = parseStored();
     const valid = new Set(ITEMS.map(item => item.id));
     const order = [...new Set(Array.isArray(raw.order) ? raw.order.filter(id => valid.has(id)) : [])];
+    // 舊版已儲存的選單保留原首頁，新入口排在第一個台股項目後。
+    const firstTw = order.findIndex(id => ITEMS.some(item => item.id === id && item.group === "tw"));
+    if (firstTw >= 0 && !order.includes("daily-center")) {
+      order.splice(firstTw + 1, 0, "daily-center");
+    }
     const quickViewWasMissing = !order.includes("us-quick-view");
     const replayWasMissing = !order.includes("replay");
     ITEMS.forEach(item => { if (!order.includes(item.id)) order.push(item.id); });

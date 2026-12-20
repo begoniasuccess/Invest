@@ -1,12 +1,61 @@
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 import traceback
 from datetime import datetime, timedelta
 from typing import Iterable
 
-from common import db
+import json
+import os
+from pathlib import Path
+from common import ac_power, db
+
+_PROGRESS = Path(__file__).resolve().parents[2] / "output" / "automatic-report.json"
+
+
+_DELAYS = (30, 60, 120, 240)
+
+
+def _write_job(job):
+    _PROGRESS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _PROGRESS.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8") as stream:
+        json.dump(job, stream)
+        stream.flush()
+        os.fsync(stream.fileno())
+    tmp.replace(_PROGRESS)
+
+
+def _retry_status(retry):
+    due = retry["next_at"]
+    if due is not None and time.time() >= due:
+        return None
+    when = datetime.fromtimestamp(due).astimezone().isoformat(timespec="seconds") if due else None
+    return dict(running=False, automatic=True, step="cooldown" if due else "retry_limit",
+                failure_count=retry["count"], retry_at=when, failed_module=retry["module"],
+                message=f"自動更新冷卻至 {when}" if due else "已達自動重試上限，請檢查後手動更新失敗模組")
+
+
+def _manual_recovery(completed):
+    # Only actual successful runs under the shared worker lock can clear a block.
+    if not _PROGRESS.exists():
+        return
+    job = json.loads(_PROGRESS.read_text(encoding="utf-8"))
+    retry = job.get("retry")
+    if not retry or retry["module"] not in completed or job.get("pending_marks"):
+        return
+    done = set(job["completed"]) | set(job["skipped"]) | set(completed)
+    if "futures_report" in completed:
+        # The standalone report pipeline synchronizes minutes internally.
+        done.add("futures_kbar")
+    if set(job["modules"]) <= done:
+        _PROGRESS.unlink()
+    else:
+        job["completed"] = [m for m in job["modules"] if m in done and m not in job["skipped"]]
+        job.pop("retry")
+        _write_job(job)
 
 
 # 三大區塊與其中項目。前端直接讀這份 catalog，避免 UI 與後端名稱分叉。
@@ -197,6 +246,10 @@ def _normalize_modules(modules: Iterable[str] | None) -> tuple[str, ...]:
         ordered.append(module)
     if not ordered:
         raise ValueError("請至少選擇一個更新模組")
+    if "futures_report" in ordered and "futures_kbar" in ordered:
+        if ordered.index("futures_report") < ordered.index("futures_kbar"):
+            ordered.remove("futures_kbar")
+            ordered.insert(ordered.index("futures_report"), "futures_kbar")
     return tuple(ordered)
 
 
@@ -273,38 +326,65 @@ def _run_us_batch(modules: list[str]) -> dict[str, dict]:
     }
 
 
-def _refresh_futures_derivatives_after_late_kbar() -> None:
-    """報表先跑、K 線後跑時，只重算依賴 K 線的衍生層，不再抓 API。"""
-    from module.futures_turning import ensure_turning_views, refresh_turning_levels
-    from module.report_cache import refresh_futures_dashboard_cache, refresh_futures_report_tail_cache
-
-    refresh_turning_levels()
-    refresh_futures_report_tail_cache()
-    refresh_futures_dashboard_cache(recent_days=14, force_full=False)
-    ensure_turning_views()
-
-
-def _run(modules: tuple[str, ...], force: bool) -> None:
-    completed: list[str] = []
-    skipped: list[str] = []
+def _run(modules: tuple[str, ...], force: bool, automatic=False, saved=None) -> None:
+    token = ac_power.automatic.set(automatic)
+    completed = list((saved or {}).get("completed", []))
+    skipped = list((saved or {}).get("skipped", []))
     results: dict[str, dict] = {}
     selected_set = set(modules)
+    marks = dict((saved or {}).get("pending_marks", {}))
+    retry = (saved or {}).get("retry")
+    module = modules[0]
+
+    def use_cache(name):
+        # A timestamp predating a known failure cannot prove it has recovered.
+        if force or (retry and name == retry["module"]):
+            return False
+        if name == "futures_report" and "futures_kbar" in completed:
+            return False
+        return _is_fresh(name)
+
+    def save():
+        if automatic:
+            _write_job(dict(modules=modules, force=force, completed=completed,
+                            skipped=skipped, pending_marks=marks, retry=retry))
+
+    def flush_marks():
+        # A module can commit before its cache timestamp is written.
+        save()
+        for name in list(marks):
+            ac_power.checkpoint()
+            _mark_refresh(name, *marks[name])
+            del marks[name]
+            save()
+
     try:
+        # Older checkpoints could finish/skip the report before its minute bars.
+        if "futures_kbar" in modules and "futures_kbar" not in completed + skipped:
+            for group in (completed, skipped):
+                if "futures_report" in group:
+                    group.remove("futures_report")
+                    marks.pop("futures_report", None)
+        flush_marks()
+        remaining = [m for m in modules if m not in completed and m not in skipped]
         index = 0
-        while index < len(modules):
-            module = modules[index]
+        while index < len(remaining):
+            ac_power.checkpoint()
+            module = remaining[index]
 
             if module.startswith("us_"):
                 batch: list[str] = []
-                while index < len(modules) and modules[index].startswith("us_"):
-                    candidate = modules[index]
-                    if not force and _is_fresh(candidate):
+                while index < len(remaining) and remaining[index].startswith("us_"):
+                    candidate = remaining[index]
+                    if use_cache(candidate):
                         skipped.append(candidate)
                         results[candidate] = {"status": "cached"}
                     else:
                         batch.append(candidate)
                     index += 1
                 if batch:
+                    module = batch[0]
+                    ac_power.checkpoint()
                     _set_state(
                         step=batch[0],
                         current_index=len(completed) + len(skipped) + 1,
@@ -317,10 +397,12 @@ def _run(modules: tuple[str, ...], force: bool) -> None:
                     for candidate in batch:
                         info = batch_result.get(candidate, {})
                         rows = int(info.get("written_rows") or info.get("rows") or 0)
-                        _mark_refresh(candidate, rows, each_elapsed)
+                        marks[candidate] = (rows, each_elapsed)
                         completed.append(candidate)
                         results[candidate] = {"status": "updated", **info}
+                    flush_marks()
                     _set_state(completed_modules=list(completed), skipped_modules=list(skipped), results=dict(results))
+                save()
                 continue
 
             _set_state(
@@ -328,29 +410,32 @@ def _run(modules: tuple[str, ...], force: bool) -> None:
                 current_index=len(completed) + len(skipped) + 1,
                 message=f"正在更新{UPDATE_NAMES[module]}…",
             )
-            if not force and _is_fresh(module):
+            if use_cache(module):
                 skipped.append(module)
+                save()
                 results[module] = {"status": "cached"}
                 _set_state(skipped_modules=list(skipped), results=dict(results))
                 index += 1
                 continue
 
             started = time.perf_counter()
+            ac_power.checkpoint()
             rows, details = _run_module(module, selected_modules=selected_set)
             elapsed = time.perf_counter() - started
-            _mark_refresh(module, rows, elapsed)
             completed.append(module)
+            marks[module] = (rows, elapsed)
+            flush_marks()
             results[module] = {"status": "updated", "rows": rows, "elapsed_seconds": round(elapsed, 3), **details}
             _set_state(completed_modules=list(completed), results=dict(results))
             index += 1
 
-        # 若使用者把「原始資料」排在「K 線」前面，期貨報表當下刻意不重抓 K 線；
-        # K 線完成後再刷新依賴 K 線的轉折與尾端快取，避免重複 API。
-        if "futures_report" in modules and "futures_kbar" in modules:
-            if modules.index("futures_report") < modules.index("futures_kbar") and "futures_kbar" in completed:
-                _set_state(step="finalize", message="正在刷新期貨 K 線衍生資料…")
-                _refresh_futures_derivatives_after_late_kbar()
-
+        if automatic:
+            _PROGRESS.unlink(missing_ok=True)
+        else:
+            try:
+                _manual_recovery(completed)
+            except (OSError, ValueError, KeyError, TypeError):
+                traceback.print_exc()
         updated_names = "、".join(UPDATE_NAMES[module] for module in completed)
         if skipped:
             cached_names = "、".join(UPDATE_NAMES[module] for module in skipped)
@@ -367,7 +452,33 @@ def _run(modules: tuple[str, ...], force: bool) -> None:
             results=dict(results),
             finished_at=datetime.now().isoformat(timespec="seconds"),
         )
+    except ac_power.PowerPause:
+        _set_state(running=False, step="paused", message="等待接回 AC 後補漏",
+                   completed_modules=completed, skipped_modules=skipped,
+                   finished_at=datetime.now().isoformat(timespec="seconds"))
     except Exception as exc:
+        if automatic:
+            failed = next(iter(marks), module)
+            key = hashlib.sha256(f"{failed}:{type(exc).__name__}:{exc}".encode()).hexdigest()
+            count = retry["count"] + 1 if retry and retry["key"] == key else 1
+            due = time.time() + 60 * _DELAYS[count-1] if count <= len(_DELAYS) else None
+            retry = dict(module=failed, key=key, count=count, next_at=due)
+            # Missing turning inputs require fresh bars on the next eligible attempt.
+            if (failed == "futures_report" and "跨日稽核失敗" in str(exc)
+                    and "夜盤轉折" in str(exc)):
+                for group in (completed, skipped):
+                    if "futures_kbar" in group:
+                        group.remove("futures_kbar")
+            try:
+                save()
+            except OSError:
+                _set_state(running=False, step="failed", error="無法儲存重試狀態",
+                           message="請檢查進度檔寫入權限")
+                return
+            _set_state(**_retry_status(retry), error=str(exc), completed_modules=completed,
+                       skipped_modules=skipped, results=results,
+                       finished_at=datetime.now().isoformat(timespec="seconds"))
+            return
         if getattr(exc, "is_data_pending", False):
             _set_state(
                 running=False,
@@ -392,6 +503,7 @@ def _run(modules: tuple[str, ...], force: bool) -> None:
                 finished_at=datetime.now().isoformat(timespec="seconds"),
             )
     finally:
+        ac_power.automatic.reset(token)
         _LOCK.release()
 
 
@@ -399,11 +511,34 @@ def start_report_update(
     modules: list[str] | tuple[str, ...] | None = None,
     *,
     force: bool = False,
+    automatic: bool = False,
 ) -> dict:
+    if automatic and not ac_power.plugged_in():
+        return {"running": False, "step": "paused", "message": "未確認 AC 供電"}
     ordered = _normalize_modules(modules)
     if not _LOCK.acquire(blocking=False):
         return get_report_update_status()
+    saved = None
+    try:
+        if automatic:
+            if _PROGRESS.exists():
+                saved = json.loads(_PROGRESS.read_text(encoding="utf-8"))
+                status = _retry_status(saved["retry"]) if saved.get("retry") else None
+                if status:
+                    _set_state(**status)
+                    _LOCK.release()
+                    return status
+                ordered = _normalize_modules(saved["modules"])
+                force = saved["force"]
+            elif modules is None:
+                _LOCK.release()
+                return {"running": False, "step": "idle"}
+    except Exception:
+        _LOCK.release()
+        raise
     _set_state(
+        automatic=automatic,
+        failure_count=0, retry_at=None, failed_module=None,
         running=True,
         step="starting",
         message="正在準備更新…",
@@ -420,8 +555,8 @@ def start_report_update(
     )
     threading.Thread(
         target=_run,
-        args=(ordered, bool(force)),
+        args=(ordered, bool(force), automatic, saved),
         name="dashboard-global-update",
-        daemon=True,
+        daemon=not automatic,
     ).start()
     return get_report_update_status()

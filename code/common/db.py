@@ -44,6 +44,8 @@ def _configure_connection(conn) -> None:
 
 
 def _get_dsn() -> str:
+    from common.ac_power import checkpoint
+    checkpoint()
     dsn = os.getenv(POSTGRES_DSN_ENV, "").strip()
     if not dsn:
         raise RuntimeError(

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>日報自動化中心 · Yu Invest</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='/favicon.svg') }}?v=20260815-1">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', path='/app.css') }}?v=20261113-journal" rel="stylesheet">
+  <script src="{{ url_for('static', path='/navigation.js') }}?v=20261214-daily-v2"></script>
+</head>
+<body data-page="daily-center">
+  <header class="mobile-nav-bar"><button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="開啟選單"><i class="bi bi-list"></i></button><a class="mobile-brand" href="/"><span class="brand-mark"><i class="bi bi-graph-up-arrow"></i></span><span>Yu Invest</span></a></header>
+  <div class="app-layout">
+    <aside id="appSidebar" class="sidebar flex-column">
+      <div class="brand"><a class="brand-home" href="/"><span class="brand-mark"><i class="bi bi-graph-up-arrow"></i></span><span class="brand-text">Yu Invest</span></a><button id="sidebarCollapseBtn" class="sidebar-collapse-btn" type="button" aria-label="收合側欄"><i class="bi bi-layout-sidebar-inset"></i></button></div>
+      <div class="sidebar-label">台股</div>
+      <nav id="sidebarNav" class="sidebar-nav"></nav>
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-foot"><span class="status-dot"></span>本機資料庫</div>
+    </aside>
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+    <main class="main-content">
+
+<style>
+.daily{max-width:1180px;margin:auto;color:#18314c;padding:12px 0 48px}
+.daily section,.summary{background:white;border:1px solid #dce5ec;border-radius:16px;margin-top:18px;padding:22px}
+.daily h1{font-size:28px;font-weight:750;margin:6px 0}.daily h2{font-size:18px;font-weight:bold;margin:0}
+.daily small,.muted{color:#597087;font-size:14px}.line{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.daily button,.daily input{border:1px solid #cad7e0;background:white;color:#18314c;border-radius:9px;padding:9px 14px}
+.daily #go{background:#096d65;color:white;border-color:#096d65}.daily button:disabled{opacity:.55}
+.daily .summary{background:#102f4a;color:white}.summary small{color:#b1ccdf}.summary strong{font-size:24px;display:block}
+.daily progress{width:100%;accent-color:#27bfa3;height:12px;margin-top:12px}
+.entry{display:grid;grid-template-columns: minmax(165px,1fr) 90px 145px 2fr;gap:10px;align-items:center;padding:15px 0;border-bottom:1px solid #edf1f5;font-size:14px;overflow-wrap:anywhere}
+.pill{background:#edf2f6;color:#47617a;padding:4px 10px;border-radius:20px;width:fit-content}
+.done{background:#d9f6ec;color:#006957}.failed{background:#ffe4e4;color:#a12020}.pending{background:#fff0ce;color:#895000}.running{color:#165db2;background:#deedff}
+#days{display:flex;gap:6px;overflow:auto;padding:15px 0}.daily #days button{flex-shrink:0;font-size:13px;padding:8px}
+#days button.selected{border:2px solid #08786d}#notice{color:#ab4316;margin-top:10px}
+@media(max-width:800px){.entry{grid-template-columns:1fr auto}.entry small,.entry div{grid-column:1/-1}.daily section{padding:15px}}
+</style>
+<div class="daily">
+<div class="line"><div><small>YU INVEST　 /　 HAN</small><h1>日報自動化中心</h1></div>
+<div class="line"><input type="date" id="day" aria-label="日報日期"><button id="refresh">重新整理</button><button disabled id="go">立即更新並排入核對</button></div></div>
+<div id="notice" role="status"></div>
+<div class="summary"><div class="line"><div><small>已完成工作</small><strong id="count">讀取中</strong></div><div><small>最近排程回報</small><strong id="last">—</strong></div><div><small>預估重試時間</small><strong id="retry">—</strong></div></div><progress id="bar" max="8" value="0"></progress></div>
+<section><div class="line"><h2 id="reportHeading">日報進度</h2><button id="autoDay">回到最新日報</button><small id="local"></small></div>
+<small>16:00 前預設顯示最近有工作紀錄的日報。隔晨成果歸入前一交易日，手動更新請選今天。</small><div id="tasks"></div>
+<small>台北時間 16:00 後處理盤後資料，隔晨 06:00 後補夜盤。雲端狀態依 Codex 回報，每 30 分鐘排程檢查，未回報時無法確認是否已執行。</small></section>
+<section><h2>近 31 天缺漏檢查</h2><div id="days"></div><div id="gaps" class="muted"></div></section>
+<section><div class="line"><h2>執行紀錄</h2><small id="sync"></small></div><div id="events"></div></section>
+</div></main></div><script src="/static/daily_center.js?v=20261215"></script></body></html>

@@ -49,6 +49,7 @@ class TimeFilterTests(unittest.TestCase):
             )
         self.assertIn('PARTITION BY totals.trading_date, totals.trading_session', captured['sql'])
         self.assertIn('selected.contract_date = candidates.contract_date', captured['sql'])
+        self.assertIn('tx_selected_contracts AS MATERIALIZED', captured['sql'])
         self.assertNotIn('PARTITION BY bar_datetime', captured['sql'])
 
 if __name__ == '__main__': unittest.main()

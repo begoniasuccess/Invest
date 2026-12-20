@@ -9,8 +9,8 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="{{ url_for('static', path='/app.css') }}?v=20261113-journal" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="{{ url_for('static', path='/navigation.js') }}?v=20261114-research-lab"></script>
-  <link href="{{ url_for('static', path='/drawing_ui.css') }}?v=20261130-extra-clipboard1" rel="stylesheet">
+  <script src="{{ url_for('static', path='/navigation.js') }}?v=20261214-daily-v2"></script>
+  <link href="{{ url_for('static', path='/drawing_ui.css') }}?v=20261216-report" rel="stylesheet">
 </head>
 <body data-page="kline">
   <header class="mobile-nav-bar"><button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="開啟選單"><i class="bi bi-list"></i></button><a class="mobile-brand" href="/"><span class="brand-mark"><i class="bi bi-graph-up-arrow"></i></span><span>Yu Invest</span></a></header>
@@ -68,7 +68,7 @@
           <div><span class="panel-kicker">PRICE ACTION</span><h2 id="chartTitle">互動式 K 線</h2></div>
 
           <div id="drawModeHint" class="draw-mode-hint d-none"></div>
-          <div class="panel-actions"><div class="draw-tools" role="group" aria-label="直接在圖上畫線"><button id="drawHorizontalBtn" class="draw-mode-btn" type="button" title="在圖上點擊新增水平線" aria-pressed="false"><i class="bi bi-dash-lg"></i><span>水平</span></button><button id="drawVerticalBtn" class="draw-mode-btn" type="button" title="在圖上點擊新增垂直線" aria-pressed="false"><i class="bi bi-distribute-horizontal"></i><span>垂直</span></button></div><div class="draw-tools free-draw-tools" role="group" aria-label="自由標記工具"><button id="draw-text" class="draw-mode-btn" type="button" title="文字" aria-label="文字" aria-pressed="false"><i class="bi bi-type" aria-hidden="true"></i></button><button id="draw-segment" class="draw-mode-btn" type="button" title="斜線" aria-label="斜線" aria-pressed="false"><i class="bi bi-slash-lg" aria-hidden="true"></i></button><button id="draw-arrow" class="draw-mode-btn" type="button" title="箭頭" aria-label="箭頭" aria-pressed="false"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></button><button id="draw-rect" class="draw-mode-btn" type="button" title="框選" aria-label="框選" aria-pressed="false"><i class="bi bi-square" aria-hidden="true"></i></button></div><button id="downloadChartBtn" class="icon-btn" title="下載目前 K 線截圖"><i class="bi bi-camera"></i></button><button id="settingsToggleBtn" class="icon-btn" title="收合右側設定"><i class="bi bi-layout-sidebar-inset-reverse"></i></button><button id="fitBtn" class="icon-btn" title="顯示完整期間"><i class="bi bi-arrows-angle-expand"></i></button><button id="expandBtn" class="icon-btn expand-btn" title="沉浸模式"><i class="bi bi-arrows-fullscreen"></i></button></div>
+          <div class="panel-actions"><div class="draw-tools" role="group" aria-label="直接在圖上畫線"><button id="drawHorizontalBtn" class="draw-mode-btn" type="button" title="在圖上點擊新增水平線" aria-pressed="false"><i class="bi bi-dash-lg"></i><span>水平</span></button><button id="drawVerticalBtn" class="draw-mode-btn" type="button" title="在圖上點擊新增垂直線" aria-pressed="false"><i class="bi bi-distribute-horizontal"></i><span>垂直</span></button></div><div class="draw-tools free-draw-tools" role="group" aria-label="自由標記工具"><button id="draw-text" class="draw-mode-btn" type="button" title="文字" aria-label="文字" aria-pressed="false"><i class="bi bi-type" aria-hidden="true"></i></button><button id="draw-segment" class="draw-mode-btn" type="button" title="斜線" aria-label="斜線" aria-pressed="false"><i class="bi bi-slash-lg" aria-hidden="true"></i></button><button id="draw-arrow" class="draw-mode-btn" type="button" title="箭頭" aria-label="箭頭" aria-pressed="false"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></button><button id="draw-rect" class="draw-mode-btn" type="button" title="框選" aria-label="框選" aria-pressed="false"><i class="bi bi-square" aria-hidden="true"></i></button></div><button id="downloadChartBtn" class="icon-btn" title="下載目前 K 線截圖"><i class="bi bi-camera"></i></button><button id="dailyChartBtn" class="icon-btn" title="儲存日報圖" aria-label="儲存日報圖"><i class="bi bi-folder-plus"></i></button><button id="settingsToggleBtn" class="icon-btn" title="收合右側設定"><i class="bi bi-layout-sidebar-inset-reverse"></i></button><button id="fitBtn" class="icon-btn" title="顯示完整期間"><i class="bi bi-arrows-angle-expand"></i></button><button id="expandBtn" class="icon-btn expand-btn" title="沉浸模式"><i class="bi bi-arrows-fullscreen"></i></button></div>
         </div>
         <div class="kline-workspace">
           <section class="kline-chart-section">
@@ -177,6 +177,6 @@
 
   <div id="loadingOverlay" class="loading-overlay d-none"><div class="loading-card"><div class="spinner-border text-primary"></div><div id="loadingText">正在載入 K 線資料…</div></div></div>
   <script src="{{ url_for('static', path='/level_labels.js') }}?v=20260929-2"></script>
-  <script src="{{ url_for('static', path='/kline.js') }}?v=20261130-extra-clipboard1"></script>
+  <script src="{{ url_for('static', path='/kline.js') }}?v=20261216-report"></script>
 </body>
 </html>

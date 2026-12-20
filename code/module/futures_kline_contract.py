@@ -46,7 +46,8 @@ TX_FIXED_CONTRACT_CTES = r"""
         ORDER BY settlement.date ASC
         LIMIT 1
     ) front ON TRUE
-), tx_selected_contracts AS (
+-- Evaluate session rankings once, outside the join to individual minutes.
+), tx_selected_contracts AS MATERIALIZED (
     SELECT trading_date, trading_session, contract_date
     FROM tx_contract_ranked
     WHERE contract_rank = 1

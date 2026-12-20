@@ -475,7 +475,7 @@ function setSettingsCollapsed(collapsed, persist = true) {
   setTimeout(() => state.chart?.resize($("klineChart").clientWidth, $("klineChart").clientHeight), 80);
 }
 
-function downloadChartScreenshot() {
+async function downloadChartScreenshot(saveDaily = false) {
   if (!state.chart || !state.payload) return showAlert("目前沒有可下載的 K 線圖");
   try {
     // addTopLayer=true：將自訂垂直線等 primitives 一併輸出；截圖不保留滑鼠十字線。
@@ -508,6 +508,23 @@ function downloadChartScreenshot() {
     if (includeLevelLabels) state.levelLabels?.drawScreenshot(context, chartCanvas.width, headerHeight, chartCanvas.width / $("klineChart").clientWidth);
     const link = document.createElement("a");
     const meta = state.payload.meta;
+    if (saveDaily === true) {
+      const day = meta.display_end_date.slice(0, 10);
+      const chart = meta.market_key + "-" + meta.interval_key;
+      const last = state.payload.bars.at(-1)?.time;
+      const lastDay = typeof last === "number" ? new Date((last + 28800) * 1000).toISOString().slice(0,10) : last;
+      if (!["tx_full-day","taiex-day","taiex-1m"].includes(chart) || lastDay !== day ||
+          day !== $("endDate").value.slice(0,10) || meta.market_key !== $("market").value ||
+          meta.interval_key !== $("interval").value || (meta.intraday && meta.display_start_date.slice(0,10) !== day))
+        throw new Error("請重新整理並確認日報市場、週期及末根日期");
+      const body = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+      const res = await fetch("/api/daily-center/chart?" + new URLSearchParams({day, chart}), {
+        method:"POST", headers:{"X-Daily-Action":"chart","Content-Type":"image/png"}, body
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.detail);
+      return showAlert(day + " 已儲存 " + result.file, "success");
+    }
     link.download = `${meta.market_name}_${meta.interval_name}_${meta.display_start_date}_${meta.display_end_date}.png`.replace(/[\\/:*?"<>|\s]+/g, "_");
     link.href = canvas.toDataURL("image/png");
     link.click();
@@ -1030,6 +1047,7 @@ $("market").addEventListener("change", saveSelectors); $("interval").addEventLis
 $("startDate").addEventListener("change", saveSelectors); $("endDate").addEventListener("change", saveSelectors);
 $("fitBtn").addEventListener("click", applyVisibleRange);
 $("downloadChartBtn").addEventListener("click", downloadChartScreenshot);
+$("dailyChartBtn")?.addEventListener("click", () => downloadChartScreenshot(true));
 installExtraPointer();
 for(const kind of ['text','segment','arrow','rect']) $('draw-'+kind).addEventListener('click',()=>setDrawMode(kind));
 $('extraList').addEventListener('change',e=>{if(!e.target.matches('[data-index]'))return;clearExtraSelection();const {layout}=currentLayout();layout.extras[Number(e.target.dataset.index)].visible=e.target.checked;saveLayout(layout);renderExtras();});
