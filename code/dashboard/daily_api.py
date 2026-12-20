@@ -1,4 +1,5 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
+import json
 from threading import Lock
 from hashlib import sha256
 from typing import Literal
@@ -7,11 +8,18 @@ from fastapi import APIRouter, HTTPException, Request
 
 
 from dashboard import daily_log as log
-from dashboard.report_updater import get_report_update_status, start_report_update, UPDATE_ITEMS
+from dashboard.report_updater import get_report_update_status
 
 router = APIRouter()
 lock = Lock()
-modules = ["taiex_report","futures_report","taiex_kbar","futures_kbar","tw_margin_maintenance"]
+
+
+def worker_stats(day):
+    folder = log.ROOT.parent / "daily-worker" / "runs" / str(day)
+    rows = [json.loads(p.read_text(encoding="utf8")) for p in sorted(folder.glob("*.json"))]
+    return dict(count=len(rows), seconds=round(sum(r["seconds"] for r in rows), 1),
+                completed=sum(r["step"] == "completed" for r in rows),
+                last=rows[-1] if rows else None)
 
 
 @router.post("/api/daily-center/chart")
@@ -44,11 +52,16 @@ def status(day: date | None = None):
     day = day or stamp.date()
     latest, events = log.summary(day)
     update = get_report_update_status()
-    check = latest.get("check")
+    job = log.ROOT.parent / "automatic-report.json"
+    try:
+        retry = json.loads(job.read_text(encoding="utf8")).get("retry") or {}
+    except FileNotFoundError:
+        retry = {}
+    due = retry.get("next_at")
     return dict(day=day, today=stamp.date(), tasks=log.TASKS, latest=latest,
                 events=events[-60:][::-1], history=log.history(stamp.date()),
-                retry=(datetime.fromisoformat(check["at"]) + timedelta(minutes=30)) if check and
-                any(latest.get(k, {}).get("state") in ("pending","failed") for k in log.TASKS) else None,
+                worker=worker_stats(stamp.date()), limited=bool(retry and not due),
+                retry=datetime.fromtimestamp(due, log.TZ) if due else None,
                 local={k:update.get(k) for k in ("running","started_at","finished_at","completed_modules","total_modules","step")},
                 failed=bool(update.get("error")))
 
@@ -67,8 +80,5 @@ def run(request: Request):
         latest, _ = log.summary(day)
         if latest.get("request",{}).get("state")=="pending":
             raise HTTPException(409, "已排入下輪檢查")
-        selected = modules if stamp.hour >= 16 else ["futures_report","futures_kbar"] + [
-            key for key in UPDATE_ITEMS if key.startswith("us_")]
-        start_report_update(selected, force=False)
-        log.record(str(day),"request","pending","已啟動本機更新，等待 Codex 核對最近到期的日報")
+        log.record(str(day),"request","pending","已排入核對，僅處理到期缺項")
         return {"ok":True}

@@ -38,7 +38,11 @@ function render(data){
   el("bar").max=active.length||1;
   el("bar").value=complete;
   el("last").textContent=time(latest.check?.at);
-  el("retry").textContent=data.retry&&Date.parse(data.retry)<Date.now()?"等待回報":time(data.retry);
+  el("retry").textContent=data.limited?"已達上限":data.retry&&Date.parse(data.retry)<Date.now()?"等待下輪":time(data.retry);
+  const w=data.worker;
+  const steps={idle:"無新行情工作",busy:"已有更新",completed:"已執行",recovered:"已核對斷電前工作",cooldown:"冷卻中",retry_limit:"重試達上限",paused:"暫停"};
+  el("worker").textContent=w?.last?
+    `今日接電檢查 ${w.count} 次，行情更新完成 ${w.completed} 次，累計 ${w.seconds} 秒。最近一次 ${time(w.last.at)} · ${steps[w.last.step]||"請檢查執行紀錄"}（${w.last.seconds} 秒）`:"今日尚無本機排程紀錄";
   el("tasks").replaceChildren(...keys.map(k=>row(tasks[k],status(k))));
   el("reportHeading").textContent=day+" 日報進度";
   el("events").replaceChildren(...events.map(e=>row(names[e.task],e)));
@@ -47,7 +51,7 @@ function render(data){
     data.failed?"更新失敗，請查看資料更新中心":local.finished_at?"已結束 "+time(local.finished_at):"本次啟動後尚無紀錄");
   const queued=latest.request?.state==="pending";
   el("go").disabled=day!==today||local.running||queued||hour<6;
-  el("go").textContent=queued?"等待排程核對":"立即更新並排入核對";
+  el("go").textContent=queued?"等待排程核對":"排入補漏核對";
   el("days").replaceChildren(...history.map(h=>{
     const due=h.gaps.filter(name=>!dueNote(keys.find(k=>tasks[k]===name),h.day,today,hour));
     const b=node("button",h.day.slice(5)+" · "+(h.holiday?"休市":h.day===today&&hour<16?"盤後前":!h.recorded?"無紀錄":due.length?due.length+" 項待核":h.gaps.length?"待隔晨":"完成"),h.day===day?"selected":"");
@@ -82,7 +86,7 @@ el("day").onchange=()=>{manual=!!el("day").value;load()};
 el("days").addEventListener("click",()=>{manual=true},true);
 el("autoDay").onclick=()=>{manual=false;load()};
 el("go").onclick=async()=>{
-  if(!confirm("立即更新本機市場資料？Google Sheet 補登會由下一輪 Codex 排程處理。"))return;
+  if(!confirm("排入下輪核對？只補到期缺項，雲端工作由 Codex 排程處理。"))return;
   el("go").disabled=true;
   try{
     const r=await fetch("/api/daily-center/run",{method:"POST",headers:{"X-Daily-Action":"run"}});

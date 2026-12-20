@@ -15,7 +15,7 @@ class DailyTests(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.enterContext(patch.object(log, "ROOT", Path(folder.name)))
+        self.enterContext(patch.object(log, "ROOT", Path(folder.name) / "daily-center"))
         self.enterContext(patch.object(log, "now", return_value=datetime(2026,12,14,18,tzinfo=log.TZ)))
         self.enterContext(patch.object(api, "get_report_update_status", return_value={"running":False}))
 
@@ -23,7 +23,8 @@ class DailyTests(unittest.TestCase):
         self.assertFalse(api.status()["history"][0]["recorded"])
         log.record("2026-12-14","oi","failed","缺前日資料")
         log.record("2026-12-14","check","done","已核對")
-        self.assertEqual(api.status()["retry"].minute,30)
+        self.assertIsNone(api.status()["retry"])
+        self.assertEqual(api.status()["worker"]["count"], 0)
         self.assertIn("期選履約價與 OI",api.status()["history"][0]["gaps"])
 
     def test_chart_saved_once_outside_log(self):
@@ -50,8 +51,7 @@ class DailyTests(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 save()
 
-    @patch.object(api,"start_report_update")
-    def test_manual(self,start):
+    def test_manual(self):
         request=SimpleNamespace(headers={},url=SimpleNamespace(hostname="127.0.0.1"))
         with self.assertRaises(HTTPException):
             api.run(request)
@@ -59,5 +59,4 @@ class DailyTests(unittest.TestCase):
         api.run(request)
         with self.assertRaises(HTTPException):
             api.run(request)
-        start.assert_called_once_with(api.modules,force=False)
         self.assertTrue(api.status()["history"][0]["queued"])

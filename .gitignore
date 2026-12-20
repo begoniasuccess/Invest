@@ -11,6 +11,14 @@ deprecated/*
 output/*
 all_python_code.txt
 db_migrate/*
+.venv/
+.agents/skills/daily-financial-report/
+ai_skill/daily-financial-report/
+.env.*
+*.pem
+*.key
+credentials*.json
+token*.json
 # Local database
 *.db
 *.db-shm

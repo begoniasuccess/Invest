@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import threading
 import webbrowser
 
@@ -9,6 +10,7 @@ import uvicorn
 
 
 def main() -> None:
+    background = "--background" in sys.argv
     host = "127.0.0.1"
     port = int(os.getenv("DASHBOARD_PORT", "8050"))
     url = f"http://{host}:{port}"
@@ -18,10 +20,12 @@ def main() -> None:
         probe.settimeout(0.4)
         if probe.connect_ex((host, port)) == 0:
             print(f"Dashboard 已在執行，正在開啟：{url}")
-            webbrowser.open(url)
+            if not background:
+                webbrowser.open(url)
             return
 
-    threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    if not background:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     print(f"級距統計 Dashboard 已啟動：{url}")
     print("關閉此視窗即可停止 Dashboard。")
     uvicorn.run("dashboard.app:app", host=host, port=port, reload=False, log_level="info")
