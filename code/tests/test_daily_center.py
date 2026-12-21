@@ -19,6 +19,20 @@ class DailyTests(unittest.TestCase):
         self.enterContext(patch.object(log, "now", return_value=datetime(2026,12,14,18,tzinfo=log.TZ)))
         self.enterContext(patch.object(api, "get_report_update_status", return_value={"running":False}))
 
+    def test_retry_from_receipt_and_current_queue(self):
+        day = log.now().date()
+        folder = log.ROOT.parent / "daily-worker" / "receipts"
+        folder.mkdir(parents=True)
+        path = folder / "2026-12-14-night.json"
+        path.write_text('{"after": 1800000000}')
+        self.assertEqual(api.status()["retry"].timestamp(), 1800000000)
+        path.write_text('{"limited": true}')
+        self.assertTrue(api.status()["limited"])
+        log.record(str(day), "night", "done", "完成")
+        self.assertFalse(api.status()["limited"])
+        log.record(str(day), "request", "pending", "待核對")
+        self.assertTrue(api.status(day.replace(day=11))["queued"])
+
     def test_history(self):
         self.assertFalse(api.status()["history"][0]["recorded"])
         log.record("2026-12-14","oi","failed","缺前日資料")

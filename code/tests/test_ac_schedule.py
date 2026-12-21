@@ -40,12 +40,29 @@ class PowerTests(unittest.TestCase):
         self.now = 1800000000
         w.time = Mock(time=lambda: self.now, perf_counter=lambda: 0)
 
-    def run_job(self, modules=None, automatic=True):
+    def run_job(self, modules=None, automatic=True, dispatch_id=None):
         w = self.worker
-        result = w.start_report_update(modules, automatic=automatic, force=True)
+        result = w.start_report_update(modules, automatic=automatic, force=True, dispatch_id=dispatch_id)
         self.assertTrue(w._LOCK.acquire(timeout=3))
         w._LOCK.release()
         return w.get_report_update_status() if result["step"] not in ("idle", "paused") else result
+
+    def test_resume_retains_dispatch_id(self):
+        w = self.worker
+        def turn_off(*args, **kwargs):
+            self.online = False
+            return 2, {}
+        w._run_module.side_effect = turn_off
+        done = w._PROGRESS.with_suffix(".completed.json")
+        self.assertEqual(self.run_job(["taiex_report"], dispatch_id="c"*32)["step"], "paused")
+        self.assertFalse(done.exists())
+        self.online = True
+        self.assertEqual(self.run_job()["step"], "completed")
+        receipt = json.loads(done.read_text())
+        self.assertEqual(receipt["dispatch_id"], "c"*32)
+        self.assertEqual(receipt["completed"], ["taiex_report"])
+        self.assertFalse(w._PROGRESS.exists())
+        self.assertEqual(w._run_module.call_count, 1)
 
     def test_offline_manual_and_idle(self):
         w = self.worker

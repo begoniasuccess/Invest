@@ -5,6 +5,7 @@ import sys
 import time
 from datetime import date, timedelta
 from pathlib import Path
+from uuid import uuid4
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 
 from common import ac_power
@@ -153,7 +154,7 @@ def acknowledge(work, state, stamp, active):
         path = ROOT / "receipts" / (key + ".json")
         old = read(path)
         done = set(old.get("completed", [])) | (finished & set(modules))
-        save(path, dict(old, completed=sorted(done), at=stamp.isoformat()))
+        save(path, dict(old, completed=sorted(done), after=0, at=stamp.isoformat()))
     active.unlink(missing_ok=True)
 
 
@@ -168,6 +169,12 @@ def tick(stamp):
             return "cooldown"
     active = ROOT / "active.json"
     claim = read(active)
+    if not job and claim.get("dispatch_id"):
+        completed = read(JOB.with_suffix(".completed.json"))
+        if completed.get("dispatch_id") == claim["dispatch_id"]:
+            acknowledge(claim["work"], dict(completed_modules=completed["completed"],
+                        skipped_modules=completed["skipped"]), stamp, active)
+            return "recovered"
     work = claim.get("work", {}) if job else plan(stamp)
     if not job and not work:
         return "idle"
@@ -190,14 +197,18 @@ def tick(stamp):
             modules = [m for m in modules if m in retry_modules]
             work = {k: [m for m in names if m in retry_modules] for k, names in work.items()
                     if retry_modules.intersection(names)}
-        save(active, {"work": work})
-        body = dict(modules=modules, force=bool(retry_modules))
+        dispatch_id = uuid4().hex
+        save(active, {"work": work, "dispatch_id": dispatch_id})
+        body = dict(modules=modules, force=bool(retry_modules), dispatch_id=dispatch_id)
     else:
+        dispatch_id = job.get("dispatch_id")
+        if dispatch_id != claim.get("dispatch_id"):
+            work = {}
         body = None
     result = request(body)
     if result["step"] in ("paused", "cooldown", "retry_limit", "failed", "idle"):
         return result["step"]
-    save(active, {"work": work, "started_at": result.get("started_at")})
+    save(active, {"work": work, "dispatch_id": dispatch_id, "started_at": result.get("started_at")})
     while True:
         state = request()
         if not state.get("automatic") or state.get("started_at") != result.get("started_at"):

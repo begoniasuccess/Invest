@@ -70,7 +70,9 @@ class Worker(unittest.TestCase):
         self.api.side_effect = [{"step":"starting"}, dict(automatic=True, running=False,
             step="completed", completed_modules=w.PAIR, skipped_modules=[])]
         self.assertEqual(w.tick(self.stamp), "completed")
-        self.assertEqual(self.api.call_args_list[0].args[0], dict(modules=w.PAIR, force=False))
+        payload = self.api.call_args_list[0].args[0].copy()
+        self.assertRegex(payload.pop("dispatch_id"), r"^[0-9a-f]{32}$")
+        self.assertEqual(payload, dict(modules=w.PAIR, force=False))
         self.assertEqual(w.tick(self.stamp), "idle")
         self.assertNotIn("night", w.log.summary(self.stamp.date().replace(day=14))[0])
 
@@ -80,6 +82,23 @@ class Worker(unittest.TestCase):
         modules = self.api.call_args.args[0]["modules"]
         self.assertEqual(len(set(modules)), len(modules))
         self.assertLess(modules.index("futures_kbar"), modules.index("futures_report"))
+
+    def test_restart_with_durable_completion(self):
+        w.save(w.ROOT / "active.json", {"dispatch_id": "a"*32, "work": w.plan(self.stamp)})
+        w.save(w.JOB.with_suffix(".completed.json"), dict(dispatch_id="a"*32,
+               completed=w.MARKET, skipped=w.US))
+        self.assertEqual(w.tick(self.stamp), "recovered")
+        self.assertEqual(w.tick(self.stamp), "idle")
+        self.status.assert_not_called()
+        self.api.assert_not_called()
+
+    def test_old_completion_cannot_clear_new_work(self):
+        w.save(w.ROOT / "active.json", {"dispatch_id": "b"*32, "work": w.plan(self.stamp)})
+        w.save(w.JOB.with_suffix(".completed.json"), dict(dispatch_id="a"*32,
+               completed=w.MARKET, skipped=w.US))
+        self.status.return_value = {"running": True}
+        self.assertEqual(w.tick(self.stamp), "busy")
+        self.assertTrue(w.plan(self.stamp))
 
     def test_incomplete_audit_backoff(self):
         day = "2026-12-14"

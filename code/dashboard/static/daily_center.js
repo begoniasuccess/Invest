@@ -49,9 +49,9 @@ function render(data){
   if(!events.length) el("events").textContent="這天還沒有回報紀錄";
   el("local").textContent="本機資料更新 • "+(local.running?"執行中 "+local.completed_modules.length+" / "+local.total_modules:
     data.failed?"更新失敗，請查看資料更新中心":local.finished_at?"已結束 "+time(local.finished_at):"本次啟動後尚無紀錄");
-  const queued=latest.request?.state==="pending";
-  el("go").disabled=day!==today||local.running||queued||hour<6;
-  el("go").textContent=queued?"等待排程核對":"排入補漏核對";
+  const queued=data.queued??history.some(h=>h.day===today&&h.queued);
+  el("go").disabled=local.running||queued||hour<6;
+  el("go").textContent=queued?"等待排程核對":"核對最近到期工作";
   el("days").replaceChildren(...history.map(h=>{
     const due=h.gaps.filter(name=>!dueNote(keys.find(k=>tasks[k]===name),h.day,today,hour));
     const b=node("button",h.day.slice(5)+" · "+(h.holiday?"休市":h.day===today&&hour<16?"盤後前":!h.recorded?"無紀錄":due.length?due.length+" 項待核":h.gaps.length?"待隔晨":"完成"),h.day===day?"selected":"");
@@ -86,7 +86,7 @@ el("day").onchange=()=>{manual=!!el("day").value;load()};
 el("days").addEventListener("click",()=>{manual=true},true);
 el("autoDay").onclick=()=>{manual=false;load()};
 el("go").onclick=async()=>{
-  if(!confirm("排入下輪核對？只補到期缺項，雲端工作由 Codex 排程處理。"))return;
+  if(!confirm("要將最近到期的缺項排入下輪核對嗎？這會建立今天的要求，不會重跑所選歷史日報。"))return;
   el("go").disabled=true;
   try{
     const r=await fetch("/api/daily-center/run",{method:"POST",headers:{"X-Daily-Action":"run"}});

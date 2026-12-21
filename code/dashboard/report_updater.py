@@ -326,7 +326,7 @@ def _run_us_batch(modules: list[str]) -> dict[str, dict]:
     }
 
 
-def _run(modules: tuple[str, ...], force: bool, automatic=False, saved=None) -> None:
+def _run(modules: tuple[str, ...], force: bool, automatic=False, saved=None, dispatch_id=None) -> None:
     token = ac_power.automatic.set(automatic)
     completed = list((saved or {}).get("completed", []))
     skipped = list((saved or {}).get("skipped", []))
@@ -346,7 +346,7 @@ def _run(modules: tuple[str, ...], force: bool, automatic=False, saved=None) -> 
 
     def save():
         if automatic:
-            _write_job(dict(modules=modules, force=force, completed=completed,
+            _write_job(dict(modules=modules, force=force, completed=completed, dispatch_id=dispatch_id,
                             skipped=skipped, pending_marks=marks, retry=retry))
 
     def flush_marks():
@@ -430,7 +430,11 @@ def _run(modules: tuple[str, ...], force: bool, automatic=False, saved=None) -> 
             index += 1
 
         if automatic:
-            _PROGRESS.unlink(missing_ok=True)
+            # Retain a durable acknowledgement until the dispatcher can reconnect.
+            if dispatch_id:
+                _PROGRESS.replace(_PROGRESS.with_suffix(".completed.json"))
+            else:
+                _PROGRESS.unlink(missing_ok=True)
         else:
             try:
                 _manual_recovery(completed)
@@ -512,6 +516,7 @@ def start_report_update(
     *,
     force: bool = False,
     automatic: bool = False,
+    dispatch_id: str | None = None,
 ) -> dict:
     if automatic and not ac_power.plugged_in():
         return {"running": False, "step": "paused", "message": "未確認 AC 供電"}
@@ -523,6 +528,7 @@ def start_report_update(
         if automatic:
             if _PROGRESS.exists():
                 saved = json.loads(_PROGRESS.read_text(encoding="utf-8"))
+                dispatch_id = saved.get("dispatch_id")
                 status = _retry_status(saved["retry"]) if saved.get("retry") else None
                 if status:
                     _set_state(**status)
@@ -555,7 +561,7 @@ def start_report_update(
     )
     threading.Thread(
         target=_run,
-        args=(ordered, bool(force), automatic, saved),
+        args=(ordered, bool(force), automatic, saved, dispatch_id),
         name="dashboard-global-update",
         daemon=not automatic,
     ).start()

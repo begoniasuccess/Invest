@@ -17,7 +17,7 @@ lock = Lock()
 def worker_stats(day):
     folder = log.ROOT.parent / "daily-worker" / "runs" / str(day)
     rows = [json.loads(p.read_text(encoding="utf8")) for p in sorted(folder.glob("*.json"))]
-    return dict(count=len(rows), seconds=round(sum(r["seconds"] for r in rows), 1),
+    return dict(count=len(rows), seconds=round(sum(r["seconds"] for r in rows), 2),
                 completed=sum(r["step"] == "completed" for r in rows),
                 last=rows[-1] if rows else None)
 
@@ -58,9 +58,25 @@ def status(day: date | None = None):
     except FileNotFoundError:
         retry = {}
     due = retry.get("next_at")
+    limited = bool(retry and due is None)
+    if not retry:
+        receipts = log.ROOT.parent / "daily-worker" / "receipts"
+        for task in ("market", "night"):
+            if latest.get("holiday", {}).get("state") == "skip" or latest.get(task, {}).get("state") in ("done", "skip"):
+                continue
+            path = receipts / f"{day}-{task}.json"
+            if not path.exists():
+                continue
+            entry = json.loads(path.read_text(encoding="utf8"))
+            limited |= bool(entry.get("limited"))
+            after = entry.get("after")
+            if after and not entry.get("limited"):
+                due = min(due or after, after)
+    today_log = latest if day == stamp.date() else log.summary(stamp.date())[0]
     return dict(day=day, today=stamp.date(), tasks=log.TASKS, latest=latest,
                 events=events[-60:][::-1], history=log.history(stamp.date()),
-                worker=worker_stats(stamp.date()), limited=bool(retry and not due),
+                queued=today_log.get("request", {}).get("state") == "pending",
+                worker=worker_stats(stamp.date()), limited=limited,
                 retry=datetime.fromtimestamp(due, log.TZ) if due else None,
                 local={k:update.get(k) for k in ("running","started_at","finished_at","completed_modules","total_modules","step")},
                 failed=bool(update.get("error")))

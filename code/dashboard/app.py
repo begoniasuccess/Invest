@@ -82,6 +82,7 @@ async def paper_journal_page(request: Request):
     return templates.TemplateResponse(request=request, name="paper_journal.html", context={})
 
 class ReportUpdateRequest(BaseModel):
+    dispatch_id: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
     modules: list[str] = Field(default_factory=lambda: ["taiex_report", "futures_report"])
     force: bool = False
 
@@ -604,6 +605,7 @@ async def automatic_report_update(request: ReportUpdateRequest | None = None):
         return start_report_update(
             request.modules if request else None,
             force=request.force if request else False, automatic=True,
+            dispatch_id=request.dispatch_id if request else None,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
