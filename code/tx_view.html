@@ -48,6 +48,14 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 </aside>
 <div style="min-width:0">
 <article>
+<section><h2>離線工作佇列</h2><span id="workerStatus" class="tag"></span></section>
+<div id="workerSummary"></div>
+<p id="workerGaps" style="overflow-wrap:anywhere"></p>
+<section><button id="work">補入完整快取</button><small>一次最多 4 個交易日，缺資料即停，不連線看盤網站。</small></section>
+<details><summary>來源明細與最近紀錄</summary><div id="workerLog"></div></details>
+<div role="status" id="workMessage"></div>
+</article>
+<article>
 <section><h2>本機回補 · 1 分 K</h2><span class="tag" id="target"></span></section>
 <small>在 Chrome 開啟 F12 → Invest TX，正常瀏覽後匯出 JSON。選檔檢查會保存本機快取，留空則只查既有快取。</small>
 <p class="flex"><input style="max-width:100%" type="file" id="batch" accept=".json">
@@ -111,6 +119,50 @@ function dayAudit(a){
  }
 }
 let target,preview
+const workerLabels={need_capture:'等待網站資料',blocked:'需人工核對',pending:'待續傳',retry:'等待重試',
+ ok:'已驗證',busy:'執行中',capture_issue:'擷取受阻',started:'本日已啟動擷取',received:'已接收'}
+function showWorker(w){
+ const when=t=>t?clock(t*1000):'尚無紀錄'
+ const label=k=>workerLabels[k]||k||'未啟動'
+ const stale=w.target!==target
+ $('workerStatus').textContent=stale?'等待同步':label(w.status)
+ const summary=$('workerSummary'),log=$('workerLog')
+ summary.replaceChildren();log.replaceChildren()
+ summary.append(node('small','最近提交 '+when(w.last_ok)+'　接收匯出檔 '+when(w.received)+'　工作檢查 '+when(w.heartbeat)))
+ const p=stale?null:w.preview
+ const messages=[]
+ if(p){
+  messages.push(target+'　七來源齊全 '+(p.day+p.night)+' / 1,140 分鐘')
+  for(const [k,g] of Object.entries(p.gaps)){
+   const times=g.ranges.slice(0,3).map(([a,b])=>clock(a)+'～'+clock(b)).join('、')
+   log.append(node('div',k+'　'+(1140-g.count)+' / 1,140　'+times))
+  }
+  for(const [k,label] of Object.entries(kinds)){
+   if(p.audit[k].minutes)messages.push(label+' '+p.audit[k].minutes+' 分鐘')
+   for(const d of p.audit[k].details)log.append(node('div',label+' · '+d.label+' '+d.count+' 分鐘 · 首筆 '+clock(d.first)))
+  }
+ }
+ if(w.reason)messages.push(w.reason)
+ if(w.retry)messages.push('重試 '+w.attempt+' · '+when(w.retry)+' 後')
+ if(w.capture_status)messages.push('擷取 '+label(w.capture_status))
+ if(w.capture_failures>=2)messages.push('網站擷取已暫停，請核對授權或連線')
+ if(w.issues?.length)messages.push('歷史待查 '+w.issues.map(i=>i.day+' '+i.status).join('、'))
+ if(w.tick && Date.now()/1000-w.tick>3600)messages.push('本機排程超過一小時未回報')
+ $('workerGaps').textContent=messages.join('　')
+ for(const e of w.events||[])log.append(node('small',when(e.at)+'　'+(e.target||'')+'　'+label(e.status)+' '+e.reason),node('br',''))
+}
+$('work').onclick=async()=>{
+ $('work').disabled=true;invalidate()
+ $('workMessage').textContent='檢查快取及已入庫資料中…'
+ try{
+  const response=await fetch('./worker',{method:'POST',headers:{'Content-Type':'application/json','X-Invest-TX':'1'},body:'{}'})
+  if(!response.ok)throw Error()
+  const r=await response.json()
+  $('workMessage').textContent=workerLabels[r.status]||r.status
+  await refresh()
+ }catch{$('workMessage').textContent='連線中斷，請先更新檢視核對提交紀錄'}
+ finally{$('work').disabled=false}
+}
 function invalidate(){preview=null;$('commit').disabled=true}
 $('batch').onchange=()=>{invalidate();$('result').textContent=''}
 async function offline(commit){
@@ -143,6 +195,7 @@ async function refresh(){
  dates=d.dates
  if(target!==m.before_or_on)invalidate()
  target=m.before_or_on
+ showWorker(d.worker||{})
  $('target').textContent='待補 '+target
  qualitySummary()
  $('stats').replaceChildren(node('b',fmt(dates.length),'big'),node('span','個交易日'))

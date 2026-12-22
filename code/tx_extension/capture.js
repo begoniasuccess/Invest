@@ -31,4 +31,5 @@ function collect(target, text) {
   }
   if (target.size + staged.size > 30000) throw Error();
   for (const [t,r] of staged) target.set(t,r);
+  return [...staged.values()];
 }

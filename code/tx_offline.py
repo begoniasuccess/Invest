@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -61,7 +62,13 @@ def store(root, payload):
         raise ValueError("快取寫入驗證失敗")
 
 
-def cached(root):
+def cache_files(root):
+    # Include the original pilot exports, pinned locally on first indexing.
+    if root == ROOT:
+        for name in NAMES:
+            path = root.parent / (name + ".json")
+            if path.exists():
+                yield path, name, None
     for folder, key in (("b1211", "sha256"), ("b1209", "supplement_sha256")):
         directory = root / folder
         manifest = directory / "verified.json"
@@ -70,15 +77,42 @@ def cached(root):
         hashes = json.loads(manifest.read_bytes())[key]
         for name in NAMES:
             if name in hashes:
-                data = (directory / (name + ".json")).read_bytes()
-                if digest(data) != hashes[name]:
-                    raise ValueError("既有快取校驗失敗")
-                yield name, json.loads(data)
+                yield directory / (name + ".json"), name, hashes[name]
     for path in (root / "offline").glob("*.json"):
-        data = path.read_bytes()
-        if digest(data) != path.stem:
-            raise ValueError("離線快取校驗失敗")
-        yield from json.loads(data).items()
+        yield path, None, path.stem
+
+
+def cached(root, expected=None):
+    """Index file ranges incrementally. Recheck the bytes of every selected file."""
+    root.mkdir(parents=True, exist_ok=True)
+    index = sqlite3.connect(root / "ranges.sqlite3", timeout=10)
+    try:
+        index.execute("""CREATE TABLE IF NOT EXISTS files(
+            path TEXT PRIMARY KEY, signature TEXT, sha TEXT, lo INTEGER, hi INTEGER)""")
+        for path, name, wanted in cache_files(root):
+            stat = path.stat()
+            signature = f"{stat.st_size}:{stat.st_mtime_ns}"
+            key = str(path.relative_to(root.parent))
+            entry = index.execute("SELECT signature,sha,lo,hi FROM files WHERE path=?", (key,)).fetchone()
+            if entry:
+                wanted = wanted or entry[1]
+                if expected and entry[:2] == (signature, wanted) and (
+                        entry[3] < min(expected) or entry[2] > max(expected)):
+                    continue
+            data = path.read_bytes()
+            sha = digest(data)
+            if wanted and wanted != sha:
+                raise ValueError("快取校驗失敗")
+            parsed = json.loads(data)
+            groups = {name: parsed} if name else parsed
+            if not entry or entry[:2] != (signature, sha):
+                times = [r["time"] for rows in groups.values() for r in rows]
+                with index:
+                    index.execute("INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)",
+                                  (key, signature, sha, min(times, default=0), max(times, default=0)))
+            yield from groups.items()
+    finally:
+        index.close()
 
 
 def sessions(day, previous):
@@ -106,7 +140,7 @@ def prepare(windows, payload=None, root=ROOT):
                 raise ValueError("快取與匯入值衝突，請人工核對")
             existing.update(row)
 
-    for name, rows in cached(root):
+    for name, rows in cached(root, expected):
         merge(name, rows)
     if payload is not None:
         payload = clean(payload, max(expected))
@@ -129,37 +163,88 @@ def prepare(windows, payload=None, root=ROOT):
     fingerprint = digest(json.dumps([sources[k] for k in sorted(sources)], sort_keys=True).encode())
     if payload is not None and any(payload.values()):
         store(root, payload)
-    return dict(night=len(complete & night), day=len(complete-night), audit=audit,
+    missing = {n: sorted(t for t in expected if (t, n) not in sources) for n in NAMES}
+    gaps = {}
+    for name, times in missing.items():
+        ranges = []
+        for t in times:
+            if not ranges or t != ranges[-1][1] + 60000:
+                ranges.append([t, t])
+            else:
+                ranges[-1][1] = t
+        gaps[name] = dict(count=len(times), ranges=ranges)
+    return dict(night=len(complete & night), day=len(complete-night), audit=audit, gaps=gaps,
                 ready=can_advance(audit), fingerprint=fingerprint), sources, normalized
 
 
-def write_day(conn, day, previous, windows, sources, rows, audit):
+def write_day(conn, day, previous, windows, sources, rows, audit, *, repair=False):
     night = expected_minutes(windows[:1])
     stamps = sorted(expected_minutes(windows))
     if not can_advance(audit) or set(rows) != set(stamps):
         raise ValueError("資料尚未齊全")
     with conn.cursor() as cur:
+        existing_bars, existing_rows, existing_sources = set(), set(), set()
+        if repair:
+            cur.execute("SELECT before_or_on FROM tx.cursor_state WHERE period='1m' FOR UPDATE")
+            if day <= cur.fetchone()[0]:
+                raise ValueError("歷史修復日期超出已回補範圍")
+            cur.execute("SELECT stamp FROM tx.bars WHERE period='1m' AND trade_date=%s", (day,))
+            existing_bars = {v[0] for v in cur}
+            cur.execute("SELECT stamp FROM tx.indicators WHERE period='1m' AND stamp=ANY(%s)", (stamps,))
+            existing_rows = {v[0] for v in cur}
+            cur.execute("SELECT stamp,series FROM tx.source WHERE period='1m' AND stamp=ANY(%s)", (stamps,))
+            existing_sources = set(cur)
         with cur.copy("COPY tx.bars(period,trade_date,stamp,session,o,h,l,c,volume) FROM STDIN") as cp:
             for t in stamps:
+                if t in existing_bars:
+                    continue
                 cp.write_row(("1m", day, t, "night" if t in night else "day",
                               *(sources[t, "TX1"][k] for k in KEYS)))
         with cur.copy("COPY tx.indicators(period,stamp,direction,attack,orders,money,flow,iv,atm) FROM STDIN") as cp:
             for t in stamps:
+                if t in existing_rows:
+                    continue
                 cp.write_row(("1m", t, *(rows[t][col] for _, col, _ in FIELDS.values())))
         with cur.copy("COPY tx.source(period,stamp,series,payload) FROM STDIN") as cp:
             for t in stamps:
                 for name in NAMES:
+                    if (t, name) in existing_sources:
+                        continue
                     cp.write_row(("1m", t, name, Jsonb(sources[t, name])))
-        cur.execute("INSERT INTO tx.coverage(period,trade_date,rows_n,quality) VALUES('1m',%s,%s,'aligned')",
+        cur.execute("INSERT INTO tx.coverage(period,trade_date,rows_n,quality) VALUES('1m',%s,%s,'aligned') "
+                    "ON CONFLICT(period,trade_date) DO UPDATE SET rows_n=excluded.rows_n",
                     (day, len(stamps)))
-        if audit_day(conn, day, windows) != audit:
+        if audit_day(conn, day, windows) != audit or not verify_day(conn, day, windows, sources, rows):
             raise ValueError("資料庫與預檢不符")
-        cur.execute("UPDATE tx.cursor_state SET before_or_on=%s,updated_at=now(),note='offline verified' "
-                    "WHERE period='1m' AND before_or_on=%s", (previous, day))
-        if cur.rowcount != 1:
-            raise ValueError("續傳位置已變更")
-        cur.execute("INSERT INTO tx.batch_log(period,target,status,note) VALUES('1m',%s,'ok','offline verified')",
-                    (day,))
+        if not repair:
+            cur.execute("UPDATE tx.cursor_state SET before_or_on=%s,updated_at=now(),note='offline verified' "
+                        "WHERE period='1m' AND before_or_on=%s", (previous, day))
+            if cur.rowcount != 1:
+                raise ValueError("續傳位置已變更")
+        cur.execute("INSERT INTO tx.batch_log(period,target,status,note) VALUES('1m',%s,'ok',%s)",
+                    (day, "offline repaired" if repair else "offline verified"))
+
+
+def verify_day(conn, day, windows, sources, rows):
+    """Compare all columns and seven raw series, also usable after a restart."""
+    night = expected_minutes(windows[:1])
+    with conn.cursor(row_factory=psycopg.rows.tuple_row) as cur:
+        cur.execute("""SELECT b.stamp, b.session, b.o,b.h,b.l,b.c,b.volume,to_jsonb(i)
+                       FROM tx.bars b JOIN tx.indicators i USING(period,stamp)
+                       WHERE b.period='1m' AND b.trade_date=%s""", (day,))
+        seen = set()
+        for t, session, *values in cur:
+            actual = values.pop()
+            if (t not in rows or t in seen or session != ("night" if t in night else "day")
+                    or values != [sources[t, "TX1"][k] for k in KEYS]
+                    or any(actual.get(k) != v for k, v in rows[t].items())):
+                return False
+            seen.add(t)
+        if seen != expected_minutes(windows):
+            return False
+        cur.execute("""SELECT stamp,series,payload FROM tx.source
+                       WHERE period='1m' AND stamp=ANY(%s)""", (sorted(seen),))
+        return {(t, name): raw for t, name, raw in cur} == sources
 
 
 def process(day, payload=None, fingerprint=None):

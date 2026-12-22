@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 
 from common import db
 from tx_offline import process
+import tx_worker
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -50,6 +51,7 @@ def progress():
     with connect() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         return {
+            "worker": tx_worker.status(),
             "progress": c.execute("SELECT * FROM tx.progress ORDER BY period DESC").fetchall(),
             "dates": c.execute("""
                 SELECT trade_date, rows_n, quality, loaded_at,
@@ -63,14 +65,25 @@ def progress():
         }
 
 
-@app.post("/offline")
-async def offline(request: Request, day: date):
+def check_local(request):
     host = request.headers.get("host", "")
     if (request.client is None or request.client.host not in ("127.0.0.1", "::1")
             or request.headers.get("origin") != "http://" + host
             or request.headers.get("x-invest-tx") != "1"
             or request.headers.get("content-type") != "application/json"):
         raise HTTPException(403, "僅允許本機 Dashboard")
+
+
+@app.post("/worker")
+async def worker(request: Request):
+    check_local(request)
+    result = await run_in_threadpool(tx_worker.run, force=True)
+    return {"status": result}
+
+
+@app.post("/offline")
+async def offline(request: Request, day: date):
+    check_local(request)
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
