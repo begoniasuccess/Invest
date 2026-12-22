@@ -13,6 +13,7 @@
     { id: "margin-maintenance", href: "/margin-maintenance", icon: "bi-percent", label: "融資維持率", group: "tw" },
     { id: "raw-data", href: "/raw-data", icon: "bi-table", label: "原始資料", group: "tw" },
     { id: "kline", href: "/kline", icon: "bi-graph-up", label: "K 線圖", group: "tw" },
+    { id: "tx-chips", href: "/tx-chips", icon: "bi-activity", label: "台指期籌碼", group: "tw" },
     { id: "replay", href: "/replay", icon: "bi-play-circle", label: "台股行情回放", group: "tw" },
     { id: "paper-trade", href: "/paper-trade", icon: "bi-journal-check", label: "模擬交易績效", group: "tw" },
     { id: "yu-key-levels", href: "/yu-key-levels", icon: "bi-bullseye", label: "Yu 點位分析", group: "tw" },
@@ -71,12 +72,17 @@
       const quickIndex = order.indexOf("us-quick-view");
       if (quickIndex >= 0) order.splice(quickIndex, 1);
       const firstUsIndex = order.findIndex(id => ITEMS.find(item => item.id === id)?.group === "us");
-      order.splice(firstUsIndex >= 0 ? firstUsIndex : order.length, 0, "us-quick-view");
+      // 舊設定以美股為首頁時，補入快速閱覽也要保留第一個項目。
+      order.splice(firstUsIndex >= 0 ? Math.max(1, firstUsIndex) : order.length, 0, "us-quick-view");
     }
     if (replayWasMissing) {
       const replayIndex = order.indexOf("replay");
       if (replayIndex >= 0) order.splice(replayIndex, 1);
       order.splice(order.indexOf("kline") + 1, 0, "replay");
+    }
+    if (!Array.isArray(raw.order) || !raw.order.includes("tx-chips")) {
+      order.splice(order.indexOf("tx-chips"), 1);
+      order.splice(order.indexOf("kline") + 1, 0, "tx-chips");
     }
     const groupCollapsed = {
       tw: Boolean(raw.groupCollapsed?.tw),

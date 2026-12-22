@@ -9,19 +9,19 @@ import common
 from dashboard.config import INDICATORS, MARKETS
 from dashboard.cycle_service import build_cycle_statistics
 from dashboard.data_service import _ohlc_sql, build_distribution, prepare_market_frame
-from dashboard.kline_service import KLINE_INTERVALS, _kline_bounds_sql, _kline_sql, prepare_kline_frame
+from dashboard.kline_service import KLINE_INTERVALS, _daily_bounds_sql, _daily_sql, prepare_kline_frame
 from dashboard.raw_service import PAGE_SIZES, RAW_REPORTS, get_report_config, load_raw_report
 
 
 class DashboardCalculationTests(unittest.TestCase):
     def test_kline_sources_include_volume(self):
         self.assertEqual(KLINE_INTERVALS["week"], "週 K")
-        self.assertIn('"Trading_Volume" AS 成交量', _kline_sql("taiex"))
-        self.assertIn("日成交量 AS 成交量", _kline_sql("tx_day"))
-        self.assertIn("夜成交量 AS 成交量", _kline_sql("tx_night"))
-        self.assertIn("COALESCE(日成交量, 0) + COALESCE(夜成交量, 0)", _kline_sql("tx_full"))
-        self.assertIn("MAX(date)", _kline_bounds_sql("taiex"))
-        self.assertIn("MAX(日期)", _kline_bounds_sql("tx_full"))
+        self.assertIn('"Trading_money" / 100000000.0 AS 成交量', _daily_sql("taiex"))
+        self.assertIn("日成交量 AS 成交量", _daily_sql("tx_day"))
+        self.assertIn("夜成交量 AS 成交量", _daily_sql("tx_night"))
+        self.assertIn("COALESCE(日成交量, 0) + COALESCE(夜成交量, 0)", _daily_sql("tx_full"))
+        self.assertIn("MAX(date)", _daily_bounds_sql("taiex"))
+        self.assertIn("MAX(日期)", _daily_bounds_sql("tx_full"))
 
     def test_weekly_kline_uses_first_open_last_close_and_summed_volume(self):
         raw = pd.DataFrame({
@@ -66,7 +66,7 @@ class DashboardCalculationTests(unittest.TestCase):
         self.assertEqual(float(first["成交量"]), 30)
 
     def test_raw_report_sources_are_allowlisted(self):
-        self.assertEqual(RAW_REPORTS["taiex"].view, "v_taiex_report")
+        self.assertEqual(RAW_REPORTS["taiex"].view, "taiex_report_dashboard_cache_v2")
         self.assertEqual(RAW_REPORTS["futures"].view, "v_futures_dashboard_turning")
         self.assertEqual(get_report_config("futures").date_column, "日期")
         self.assertIn(30, PAGE_SIZES)

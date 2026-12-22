@@ -3,7 +3,6 @@ from datetime import date
 from pathlib import Path
 
 import psycopg
-import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from psycopg.rows import dict_row
@@ -21,7 +20,7 @@ async def local_only(request, call_next):
     response.headers["Cache-Control"] = "no-store"
     response.headers["Content-Security-Policy"] = (
         "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; "
-        "style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+        "style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'"
     )
     return response
 
@@ -71,7 +70,3 @@ def minute(day: date):
     if not rows:
         raise HTTPException(404, "無分鐘資料")
     return rows
-
-
-if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8051, access_log=False)

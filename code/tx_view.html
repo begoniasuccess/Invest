@@ -69,7 +69,7 @@ async function api(url){let res=await fetch(url);if(!res.ok)throw Error(res.stat
 function fail(){ $('error').textContent='讀取失敗，請確認本機 PostgreSQL 與檢閱服務。上次成功讀取的資料可能已過期。' }
 async function refresh(){
  try{
- const d=await api('/progress'),m=d.progress.find(r=>r.period==='1m'),daily=d.progress.find(r=>r.period==='1d')
+ const d=await api('./progress'),m=d.progress.find(r=>r.period==='1m'),daily=d.progress.find(r=>r.period==='1d')
  const old=$('day').value
  dates=d.dates
  $('stats').replaceChildren(node('b',fmt(dates.length),'big'),node('span','個交易日'))
@@ -95,7 +95,7 @@ async function loadDay(keep=false){
  const id=++seq,day=$('day').value
  if(!day)return
  try{
- const data=await api('/minute?day='+day)
+ const data=await api('./minute?day='+day)
  if(id!==seq)return
  all=data
  const ix=$('day').selectedIndex
