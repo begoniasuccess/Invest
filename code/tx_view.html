@@ -42,12 +42,16 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 </div>
 <div><section><h2>年度分布</h2><small>交易日 / 分鐘筆數</small></section><div id="years"></div></div>
 <div><section><h2>最近批次</h2><small>台北時間</small></section><div id="runs"></div><p><small>預定每天 19:30 執行一次。頁面每分鐘重讀本機紀錄，不觸發下載。</small></p></div>
+<div><section><h2>分鐘品質</h2><small>全日 · 同分鐘不重計</small></section>
+<div id="quality"></div><small>來源 Null 保留原值，不重抓。缺漏和待核對項目另列。</small>
+<div id="issues" class="flex"></div></div>
 </aside>
 <div style="min-width:0">
 <article>
 <section><div class="flex"><h2>交易日</h2><button id="older" title="較早一日">‹</button><select id="day" aria-label="已入庫交易日"></select><button id="newer" title="較新一日">›</button></div>
 <nav id="sessions"><button class="active" data-s="all">全日</button><button data-s="night">夜盤</button><button data-s="day">日盤</button></nav></section>
 <section><small id="counts"></small><div class="flex"><select id="span" aria-label="顯示範圍"><option value="0">全部分鐘</option><option value="240">240 分鐘</option><option value="120">120 分鐘</option><option value="60">60 分鐘</option></select><button id="latest">最新入庫日</button></div></section>
+<div id="dayAudit" aria-live="polite"></div>
 <p id="warning"></p>
 <div id="legend"></div>
 <div id="plot"><canvas id="chart" tabindex="0" aria-label="一分 K 與七個副圖，左右鍵移動游標"></canvas><div id="tip" hidden></div></div>
@@ -67,11 +71,44 @@ const values=(r,k,n)=>Array.from({length:n},(_,i)=>n===1?r[k]:r[k]?.[i])
 let dates=[],all=[],filtered=[],view=[],session='all',selected=0,seq=0
 async function api(url){let res=await fetch(url);if(!res.ok)throw Error(res.status);return res.json()}
 function fail(){ $('error').textContent='讀取失敗，請確認本機 PostgreSQL 與檢閱服務。上次成功讀取的資料可能已過期。' }
+const kinds={missing:'缺整筆 1 分 K',source:'缺指標來源或欄位',nulls:'來源 Null',check:'時段或入庫值待核對'}
+function qualitySummary(){
+ const checked=dates.filter(r=>r.audit)
+ $('quality').replaceChildren()
+ stat('quality','已檢查交易日',checked.length+' / '+dates.length)
+ for(const [k,label] of Object.entries(kinds)){
+  const total=checked.reduce((sum,r)=>sum+r.audit[k].minutes,0)
+  stat('quality',label,checked.length?fmt(total)+' 分鐘':'—')
+ }
+ $('issues').replaceChildren()
+ for(const r of checked.filter(r=>Object.keys(kinds).some(k=>r.audit[k].minutes)).slice(0,8)){
+  const btn=node('button',r.trade_date)
+  btn.onclick=()=>{$('day').value=r.trade_date;loadDay();$('day').scrollIntoView({block:'center'})}
+  $('issues').append(btn)
+ }
+}
+function dayAudit(a){
+ const box=$('dayAudit')
+ box.replaceChildren()
+ if(!a){box.append(node('small','尚未核對原始來源與交易時段'));return}
+ const row=node('div','','flex')
+ box.append(row)
+ for(const [k,label] of Object.entries(kinds)){
+  const {minutes,details}=a[k]
+  row.append(node('span',label+' '+minutes+' 分鐘',minutes&&k!=='nulls'?'warn':'tag'))
+  for(const d of details){
+   const line=node('div')
+   line.append(node('small',label+' · '+d.label+' '+d.count+' 分鐘 · 首筆 '+clock(d.first)+'（台北）'))
+   box.append(line)
+  }
+ }
+}
 async function refresh(){
  try{
  const d=await api('./progress'),m=d.progress.find(r=>r.period==='1m'),daily=d.progress.find(r=>r.period==='1d')
  const old=$('day').value
  dates=d.dates
+ qualitySummary()
  $('stats').replaceChildren(node('b',fmt(dates.length),'big'),node('span','個交易日'))
  stat('stats','已入庫分鐘',fmt(m.rows_n));stat('stats','最新',m.newest||'—');stat('stats','最早',m.oldest||'—')
  stat('stats','下次往前補',m.before_or_on);stat('stats','回補至',m.earliest)
@@ -85,7 +122,7 @@ async function refresh(){
  stat('runs',(r.period==='1m'?'1 分 ':'日 K ')+r.target,status)
  $('runs').append(node('small',clock(r.started_at)))
  }
- $('day').replaceChildren(...dates.map(r=>new Option(r.trade_date,r.trade_date)))
+ $('day').replaceChildren(...dates.map(r=>new Option(r.trade_date+(r.audit&&Object.keys(kinds).some(k=>r.audit[k].minutes)?' · 有紀錄':''),r.trade_date)))
  if(dates.some(r=>r.trade_date===old))$('day').value=old
  $('sync').textContent='檢視更新 '+clock(Date.now())
  await loadDay(old===$('day').value)
@@ -103,9 +140,10 @@ async function loadDay(keep=false){
  const count=s=>all.filter(r=>r.session===s).length
  $('counts').textContent='1 分 K　夜盤 '+count('night')+'　日盤 '+count('day')+'　合計 '+fmt(all.length)+' 筆'
  const warnings=[]
- for(let [name,k,n] of groups){
+ dayAudit(dates[ix].audit)
+ if(!dates[ix].audit)for(let [name,k,n] of groups){
  let missing=all.filter(r=>values(r,k,n).some(x=>x==null))
- if(missing.length)warnings.push(name+' 缺 '+missing.length+' 筆（首筆 '+clock(missing[0].stamp).slice(11)+'）')
+ if(missing.length)warnings.push(name+' 空值待查 '+missing.length+' 筆（首筆 '+clock(missing[0].stamp).slice(11)+'）')
  }
  const gaps=all.filter((r,i)=>i&&r.session===all[i-1].session&&r.stamp-all[i-1].stamp!==60000)
  if(gaps.length)warnings.push('盤內時間中斷 '+gaps.length+' 處')

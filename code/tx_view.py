@@ -49,8 +49,9 @@ def progress():
         return {
             "progress": c.execute("SELECT * FROM tx.progress ORDER BY period DESC").fetchall(),
             "dates": c.execute("""
-                SELECT trade_date, rows_n, quality, loaded_at
-                FROM tx.coverage WHERE period='1m' ORDER BY trade_date DESC
+                SELECT trade_date, rows_n, quality, loaded_at,
+                       to_jsonb(c)->'minute_audit' AS audit
+                FROM tx.coverage c WHERE period='1m' ORDER BY trade_date DESC
             """).fetchall(),
             "runs": c.execute("""
                 SELECT period, target, started_at, status FROM tx.batch_log
