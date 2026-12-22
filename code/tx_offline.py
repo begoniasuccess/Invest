@@ -115,11 +115,23 @@ def cached(root, expected=None):
         index.close()
 
 
+# TAIFEX 115 年開休市表（台期交字第1140003036號）及 10/22 颱風休市公告。
+# Only full closures. Never infer a holiday from a missing stock calendar row.
+TX_CLOSED = sorted({date(2026, m, d) for m, d in (
+    (1, 1), (2, 27), (4, 3), (4, 6), (5, 1), (6, 19), (9, 25),
+    (9, 28), (10, 9), (10, 23), (10, 26), (12, 25)
+)} | {date(2026, 2, d) for d in range(12, 23)})
+
+
 def sessions(day, previous):
     if not (date(2017, 5, 16) <= day <= date(2026, 12, 18) and
-            (day - previous).days in (1, 3) and day.weekday() < 5 and
-            previous.weekday() < 5):
-        raise ValueError("非一般全日交易，請另核對交易時段")
+            day.weekday() < 5 and day not in TX_CLOSED):
+        raise ValueError("休市或非一般全日交易，請核對交易時段")
+    prior = day - timedelta(days=1)
+    while prior.weekday() >= 5 or prior in TX_CLOSED:
+        prior -= timedelta(days=1)
+    if previous != prior:
+        raise ValueError("交易日曆不一致，請核對休市公告及前一交易日")
     return [(f"{previous} 15:00", f"{previous + timedelta(days=1)} 05:00"),
             (f"{day} 08:45", f"{day} 13:45")]
 
@@ -251,7 +263,8 @@ def process(day, payload=None, fingerprint=None):
     with psycopg.connect(db._get_dsn(), connect_timeout=4,
                          options="-c default_transaction_read_only=on -c statement_timeout=5000") as calendar:
         days = calendar.execute("SELECT DISTINCT date FROM fm_taiwan_stock_trading_date "
-                                "WHERE date<=%s ORDER BY date DESC LIMIT 2", (day,)).fetchall()
+                                "WHERE date<=%s AND date <> ALL(%s::date[]) ORDER BY date DESC LIMIT 2",
+                                (day, TX_CLOSED)).fetchall()
     if len(days) != 2 or days[0][0] != day:
         raise ValueError("無法確認交易日")
     previous = days[1][0]

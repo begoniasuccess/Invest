@@ -62,4 +62,18 @@ class OfflineTest(unittest.TestCase):
 
     def test_holiday_requires_review(self):
         with self.assertRaises(ValueError):
+            sessions(date(2026, 10, 23), date(2026, 10, 22))
+        with self.assertRaises(ValueError):
+            sessions(date(2026, 10, 27), date(2026, 10, 23))
+        with self.assertRaises(ValueError):
+            sessions(date(2026, 10, 22), date(2026, 10, 19))
+        with self.assertRaises(ValueError):
             sessions(date(2020, 1, 7), date(2020, 1, 3))
+
+    def test_verified_closures(self):
+        self.assertEqual(sessions(date(2026, 10, 27), date(2026, 10, 22)), [
+            ("2026-10-22 15:00", "2026-10-23 05:00"),
+            ("2026-10-27 08:45", "2026-10-27 13:45")])
+        for month, day, prior in [(10, 12, 8), (2, 23, 11), (9, 29, 24)]:
+            windows = sessions(date(2026, month, day), date(2026, month, prior))
+            self.assertEqual(len(expected_minutes(windows)), 1140)

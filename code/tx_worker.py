@@ -199,12 +199,12 @@ def inspect_history(q, conn, target, full=False):
         following = (month + timedelta(days=32)).replace(day=1)
         month_days = [r[0] for r in cal.execute(
             "SELECT DISTINCT date FROM fm_taiwan_stock_trading_date WHERE date >= %s AND date < %s "
-            "AND date <= %s ORDER BY date", (month, following, END))]
-        prior = cal.execute("SELECT max(date) FROM fm_taiwan_stock_trading_date WHERE date<%s",
-                            (month,)).fetchone()[0]
+            "AND date <= %s AND date <> ALL(%s::date[]) ORDER BY date", (month, following, END, tx.TX_CLOSED))]
+        prior = cal.execute("SELECT max(date) FROM fm_taiwan_stock_trading_date WHERE date<%s "
+                            "AND date <> ALL(%s::date[])", (month, tx.TX_CLOSED)).fetchone()[0]
         days = [r[0] for r in cal.execute(
-            "SELECT DISTINCT date FROM fm_taiwan_stock_trading_date WHERE date BETWEEN %s AND %s ORDER BY date",
-            (target, END))]
+            "SELECT DISTINCT date FROM fm_taiwan_stock_trading_date WHERE date BETWEEN %s AND %s "
+            "AND date <> ALL(%s::date[]) ORDER BY date", (target, END, tx.TX_CLOSED))]
     if not days or days[0] != target or days[-1] != END:
         raise ValueError("本機日曆不完整")
     coverage = dict(conn.execute("SELECT trade_date,rows_n FROM tx.coverage WHERE period='1m'"))
