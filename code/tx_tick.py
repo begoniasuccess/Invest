@@ -6,6 +6,8 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+import tx_inbox
+
 CODE = Path(__file__).resolve().parent
 QUEUE = CODE.parent / "research/tx_chip_feasibility/cache/queue.sqlite3"
 
@@ -15,6 +17,8 @@ def due(now):
         return True
     with closing(sqlite3.connect(QUEUE, timeout=5)) as db:
         state = dict(db.execute("SELECT k,v FROM state"))
+        if tx_inbox.pending(db, tx_inbox.FOLDER):
+            return True
         if state.get("retry") == "null":
             return False
         retry = int(state.get("retry", 0))

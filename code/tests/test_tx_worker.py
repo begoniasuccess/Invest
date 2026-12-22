@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from contextlib import closing
@@ -17,6 +18,7 @@ class WorkerTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         for override in (patch.object(w, "QUEUE", root / "work.sqlite3"),
+                         patch.object(w.tx_inbox, "FOLDER", root / "manual"),
                          patch.object(w.tx, "ROOT", root)):
             override.start()
             self.addCleanup(override.stop)
@@ -44,6 +46,53 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(w.get(q, "status"), "blocked")
             self.assertIsNone(w.get(q, "retry"))
         self.assertEqual(w.run(), "blocked")
+
+    def test_manual_queue_and_network_gate(self):
+        folder = w.tx_inbox.FOLDER
+        folder.mkdir()
+        path = folder / "invest-tx-1m-1700000000000.json"
+        payload = {name: [] for name in w.tx.NAMES}
+        payload["iv"].append({"time": 1700000040000, "open": None})
+        path.write_text(json.dumps(payload))
+        (folder / "unrelated.json").write_text("not a market file")
+        (folder / (path.name + ".crdownload")).write_bytes(b"{")
+        with closing(w.open_queue()) as q:
+            w.put(q, "target", "2026-11-25")
+            w.event(q, "need_capture")
+            self.assertEqual(w.claim(), "skip")
+            w.scan(q, folder)
+            self.assertEqual(w.status()["waiting"], 1)
+            os.utime(path, (1, 1))
+            w.put(q, "capture_status", "started")
+            w.scan(q, folder)
+            self.assertEqual(w.get(q, "capture_status"), "received")
+            self.assertEqual(w.status()["waiting"], 0)
+            self.assertEqual(w.status()["queued"], 1)
+            self.assertEqual(w.claim(), "skip")
+            other = folder / path.name.replace(".json", " (1).json")
+            other.write_bytes(path.read_bytes())
+            os.utime(other, (1, 1))
+            w.scan(q, folder)
+            self.assertEqual(w.status()["deliveries"][0]["status"], "duplicate")
+            payload["iv"][0]["open"] = 5
+            path.write_text(json.dumps(payload))
+            os.utime(path, (2, 2))
+            w.scan(q, folder)
+            self.assertEqual(w.status()["deliveries"][0]["status"], "rejected")
+            self.assertEqual(len(list((w.tx.ROOT / "offline").glob("*.json"))), 1)
+
+    def test_bad_file_does_not_stop_next(self):
+        folder = w.tx_inbox.FOLDER
+        folder.mkdir()
+        payload = {name: [] for name in w.tx.NAMES}
+        payload["opof"] = [{"time": 1700000040000, "low": 1}]
+        for i, body in enumerate(["{", json.dumps(payload)]):
+            path = folder / f"invest-tx-1m-170000000000{i}.json"
+            path.write_text(body)
+            os.utime(path, (1, 1))
+        with closing(w.open_queue()) as q:
+            w.scan(q, folder)
+        self.assertEqual([e["status"] for e in w.status()["deliveries"]], ["cached", "rejected"])
 
     def test_restart_after_commit(self):
         day, previous = date(2026, 11, 27), date(2026, 11, 26)
@@ -74,6 +123,16 @@ class WorkerTest(unittest.TestCase):
             w.event(q, "need_capture")
         self.assertEqual(w.claim(), "capture 2026-11-27")
         self.assertEqual(w.claim(), "skip")
+
+    def test_month_stops_at_complete_day(self):
+        with closing(w.open_queue()) as q:
+            w.put(q, "target", "2026-11-25")
+            w.put(q, "month", dict(prior="2026-11-20", days=["2026-11-23","2026-11-24","2026-11-25"]))
+            self.assertEqual(w.capture_window(q), "2026-11-25 earliest 2026-11-20 15:00")
+            times=w.tx.expected_minutes(w.tx.sessions(date(2026,11,24),date(2026,11,23)))
+            rows=[dict(time=t,open=1,close=1,high=1,low=1,volume=1) for t in times]
+            w.tx.store(w.tx.ROOT, dict.fromkeys(w.tx.NAMES, rows))
+            self.assertEqual(w.capture_window(q), "2026-11-25 earliest 2026-11-24 15:00")
 
     def test_index_detects_corruption(self):
         root = w.QUEUE.parent

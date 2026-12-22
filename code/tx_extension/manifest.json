@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Invest TX 本機行情",
-  "version": "1.1.0",
+  "version": "1.2.0",
+  "optional_permissions": ["downloads"],
   "description": "開啟開發者工具時整理 TX 全日 1 分鐘歷史回應，暫存本機並可復原上次資料。",
   "devtools_page": "devtools.html"
 }

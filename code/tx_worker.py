@@ -1,7 +1,6 @@
 """TX local queue. No broker login, web requests or AI dependencies."""
 import argparse
 import json
-import re
 import sqlite3
 import time
 from contextlib import closing, contextmanager
@@ -11,6 +10,7 @@ from pathlib import Path
 import psycopg
 
 import tx_offline as tx
+import tx_inbox
 from tx_quality import TAIPEI
 
 QUEUE = tx.ROOT / "queue.sqlite3"
@@ -30,6 +30,8 @@ def open_queue(path=None):
             id INTEGER PRIMARY KEY, at INTEGER, target TEXT, status TEXT, reason TEXT);
         CREATE TABLE IF NOT EXISTS checks(day TEXT PRIMARY KEY, checked INTEGER, status TEXT);
         CREATE TABLE IF NOT EXISTS inbox(sha TEXT PRIMARY KEY, arrived INTEGER, done INTEGER);
+        CREATE TABLE IF NOT EXISTS deliveries(
+            name TEXT PRIMARY KEY, signature TEXT, at INTEGER, status TEXT, reason TEXT);
     """)
     return q
 
@@ -60,6 +62,10 @@ def status():
         data["events"] = [dict(r) for r in q.execute("SELECT * FROM events ORDER BY id DESC LIMIT 5")]
         data["issues"] = [dict(r) for r in q.execute("SELECT * FROM checks WHERE status!='ok' ORDER BY day DESC LIMIT 30")]
         data["queued"] = q.execute("SELECT count(*) FROM inbox WHERE done IS NULL").fetchone()[0]
+        data["folder"] = str(tx_inbox.FOLDER)
+        data["deliveries"] = [dict(r) for r in q.execute(
+            "SELECT name,at,status,reason FROM deliveries ORDER BY at DESC,rowid DESC LIMIT 5")]
+        data["waiting"] = sum(1 for _ in tx_inbox.candidates(q, tx_inbox.FOLDER))
         return data
 
 
@@ -81,24 +87,72 @@ def exclusive():
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def receive(q, path):
-    # Only an explicitly selected export. Never ingest arbitrary browser downloads.
-    if not re.fullmatch(r"invest-tx-1m-\d{13}\.json", path.name) or path.stat().st_size > MAX_BYTES:
+def receive(q, path, *, manual=False):
+    if not tx_inbox.NAME.fullmatch(path.name) or path.stat().st_size > MAX_BYTES:
         raise ValueError("匯出檔名或大小異常")
     until = min(END, date.fromisoformat(get(q, "target", str(END))))
     end = int(datetime.combine(until, datetime.min.time(), TAIPEI).replace(hour=13, minute=44).timestamp()*1000)
-    payload = tx.clean(json.loads(path.read_bytes()), end)
+    raw = path.read_bytes()
+    if len(raw)>MAX_BYTES:
+        raise ValueError("檔案超過上限")
+    payload = tx.clean(json.loads(raw), end)
     if not any(payload.values()):
-        raise ValueError("匯出檔無目標範圍資料")
+        return "outside"
+    # Reject bad bars before they can poison the cache.
+    for row in payload["TX1"]:
+        o, h, low, close, v = [row.get(k) for k in tx.KEYS]
+        if None in (o, h, low, close, v) or not low <= min(o, close) <= max(o, close) <= h or v < 0:
+            raise ValueError("K 線欄位缺漏或高低價異常")
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     sha = tx.digest(raw)
-    tx.store(tx.ROOT, payload)
+    if q.execute("SELECT 1 FROM inbox WHERE sha=?", (sha,)).fetchone():
+        return "duplicate"
+    new = {k: {r["time"]:r for r in rows} for k, rows in payload.items()}
+    times = {t for rows in new.values() for t in rows}
+    for name, rows in tx.cached(tx.ROOT, (min(times), max(times))):
+        for row in rows:
+            t = row["time"]
+            incoming = new[name].get(t)
+            if incoming is None:
+                continue
+            if any(row[k] != incoming[k] for k in row.keys() & incoming.keys()):
+                raise ValueError("快取數值衝突")
+            if incoming.keys() <= row.keys():
+                del new[name][t]
+    # Bound each offline file to at most four calendar days of numerical rows.
+    chunks = {}
+    for name, rows in new.items():
+        for t, row in rows.items():
+            key = t // 345600000
+            if key not in chunks:
+                chunks[key] = {k: [] for k in tx.NAMES}
+            chunks[key][name].append(row)
+    for chunk in chunks.values():
+        tx.store(tx.ROOT, chunk)
     now = int(time.time())
     if q.execute("INSERT OR IGNORE INTO inbox VALUES(?,?,NULL)", (sha, now)).rowcount:
         put(q, "received", now)
-        put(q, "capture_status", "received")
+        if chunks and (not manual or get(q, "capture_status") == "started"):
+            put(q, "capture_status", "received")
         put(q, "attempt", 0)
         put(q, "retry", 0)
+    return "cached" if chunks else "duplicate"
+
+
+def scan(q, folder, limit=6):
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, (path, signature, stable) in enumerate(tx_inbox.candidates(q, folder)):
+        if i >= limit or not stable:
+            break
+        reason = ""
+        try:
+            result = receive(q, path, manual=True)
+        except (ValueError, RecursionError, TypeError, OverflowError) as exc:
+            result = "rejected"
+            reason = str(exc) if type(exc) is ValueError and not str(exc).isascii() else "檔案格式不符"
+        q.execute("INSERT OR REPLACE INTO deliveries VALUES(?,?,?,?,?)",
+                  (path.name, signature, int(time.time()), result, reason))
+    put(q, "scanned", int(time.time()))
 
 
 def connection(calendar=False):
@@ -140,12 +194,21 @@ def restore(q, day, previous, reader):
 def inspect_history(q, conn, target, full=False):
     # Check the calendar independently of coverage; rotate the expensive checks.
     with connection(calendar=True) as cal:
+        month = target.replace(day=1)
+        following = (month + timedelta(days=32)).replace(day=1)
+        month_days = [r[0] for r in cal.execute(
+            "SELECT DISTINCT date FROM fm_taiwan_stock_trading_date WHERE date >= %s AND date < %s "
+            "AND date <= %s ORDER BY date", (month, following, END))]
+        prior = cal.execute("SELECT max(date) FROM fm_taiwan_stock_trading_date WHERE date<%s",
+                            (month,)).fetchone()[0]
         days = [r[0] for r in cal.execute(
             "SELECT DISTINCT date FROM fm_taiwan_stock_trading_date WHERE date BETWEEN %s AND %s ORDER BY date",
             (target, END))]
     if not days or days[0] != target or days[-1] != END:
         raise ValueError("本機日曆不完整")
     coverage = dict(conn.execute("SELECT trade_date,rows_n FROM tx.coverage WHERE period='1m'"))
+    put(q, "month", dict(name=target.strftime("%Y-%m"), expected=len(month_days), prior=str(prior) if prior else None,
+                         days=[str(d) for d in month_days]))
     checked = {r[0]: r[1] for r in q.execute("SELECT day,checked FROM checks")}
     pending = []
     for prev, day in zip(days, days[1:]):
@@ -227,8 +290,10 @@ def run(path=None, force=False, full=False, tick=False):
         try:
             if tick:
                 put(q, "tick", now)
+            scan(q, tx_inbox.FOLDER)
             if path:
-                receive(q, path)
+                if receive(q, path) == "outside":
+                    raise ValueError("檔案沒有待補範圍資料")
             due = get(q, "retry", 0)
             if not force and (due is None or due > now):
                 return get(q, "status")
@@ -247,6 +312,43 @@ def run(path=None, force=False, full=False, tick=False):
         return get(q, "status")
 
 
+def capture_window(q):
+    """Stop at month boundary, unverified session or a previously cached day."""
+    month = get(q, "month", {})
+    target = get(q, "target")
+    if not month.get("prior") or target not in month["days"]:
+        return target
+    dates = list(map(date.fromisoformat, [month["prior"], *month["days"]]))
+    spans = []
+    for prev, day in reversed(list(zip(dates, dates[1:]))):
+        if str(day) > target:
+            continue
+        try:
+            windows = tx.sessions(day, prev)
+        except ValueError:
+            break
+        spans.append(tx.expected_minutes(windows))
+    if not spans:
+        return None
+    lo, hi = min(spans[-1]), max(spans[0])
+    have = {n:set() for n in tx.NAMES}
+    required = {"TX1": set(tx.KEYS)}
+    for key, (_, _, fields) in tx.FIELDS.items():
+        required.setdefault("iv" if key == "atm" else key, set()).update(fields.split())
+    for name, rows in tx.cached(tx.ROOT, (lo, hi)):
+        have[name].update(r["time"] for r in rows if lo <= r["time"] <= hi and required[name] <= r.keys())
+    complete = set.intersection(*have.values())
+    start = None
+    for times in spans:
+        missing = times - complete
+        if not missing:
+            break
+        start = datetime.fromtimestamp(min(missing)/1000, TAIPEI)
+    if start is None:
+        return None
+    return target + " earliest " + start.strftime("%Y-%m-%d %H:%M")
+
+
 def claim():
     """Reserve at most one browser visit per Taipei date, never during retries."""
     today = datetime.now(TAIPEI).date().isoformat()
@@ -255,14 +357,19 @@ def claim():
             return "skip"
         if get(q, "status") != "need_capture" or get(q, "inflight"):
             return "skip"
+        if tx_inbox.pending(q, tx_inbox.FOLDER) or q.execute("SELECT 1 FROM inbox WHERE done IS NULL").fetchone():
+            return "skip"
         if get(q, "capture_failures", 0) >= 2:
             return "manual_review"
         if time.time()-get(q, "heartbeat", 0) > 900:
             return "stale"
+        window = capture_window(q)
+        if not window or tx_inbox.pending(q, tx_inbox.FOLDER):
+            return "skip"
         put(q, "capture_day", today)
         put(q, "capture_status", "started")
         put(q, "capture_failures", get(q, "capture_failures", 0)+1)
-        return "capture " + get(q, "target")
+        return "capture " + window
 
 
 def capture_issue(reason):

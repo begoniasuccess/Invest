@@ -51,7 +51,14 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <section><h2>離線工作佇列</h2><span id="workerStatus" class="tag"></span></section>
 <div id="workerSummary"></div>
 <p id="workerGaps" style="overflow-wrap:anywhere"></p>
-<section><button id="work">補入完整快取</button><small>一次最多 4 個交易日，缺資料即停，不連線看盤網站。</small></section>
+<div style="background:#f1f7f6;padding:12px;border-radius:8px">
+<section><h2>手動收件匣</h2><small id="inboxCount"></small></section>
+<code id="inboxPath" style="word-break:break-all"></code>
+<p><small>F12 → Invest TX → 送到自動匯入資料夾。也可放入原版 invest-tx-1m-*.json。每 5 分鐘檢查一次，每輪最多入庫 4 個交易日，按日期往前，缺段保留。</small></p>
+<div id="monthSummary"></div>
+<div id="deliveries"></div>
+</div>
+<section style="margin-top:10px"><button id="work">立即掃描並入庫</button><small>只處理收件匣和快取，不會連線看盤網站。</small></section>
 <details><summary>來源明細與最近紀錄</summary><div id="workerLog"></div></details>
 <div role="status" id="workMessage"></div>
 </article>
@@ -124,6 +131,21 @@ const workerLabels={need_capture:'等待網站資料',blocked:'需人工核對',
 function showWorker(w){
  const when=t=>t?clock(t*1000):'尚無紀錄'
  const label=k=>workerLabels[k]||k||'未啟動'
+ $('inboxPath').textContent=w.folder||'等待本機服務'
+ $('inboxCount').textContent='待收 '+(w.waiting??0)+' 份 · 最近掃描 '+when(w.scanned)
+ const received={cached:'已存快取',outside:'無待補資料',rejected:'未接收',duplicate:'重複略過'}
+ $('deliveries').replaceChildren()
+ for(const f of w.deliveries||[]){
+  const line=node('div',when(f.at)+' · '+(received[f.status]||f.status)+' · '+f.name+' '+f.reason,
+                  f.status==='rejected'?'warn':'')
+  line.style.overflowWrap='anywhere'
+  $('deliveries').append(line)
+ }
+ const month=w.month
+ const covered=new Set(dates.filter(d=>d.audit&&d.rows_n===1140&&
+    ['missing','source','check'].every(k=>!d.audit[k].minutes)).map(d=>d.trade_date))
+ $('monthSummary').textContent=month?.expected?month.name+' 已驗證 '+month.days.filter(d=>covered.has(d)).length+
+   ' / '+month.expected+' 個交易日（依本機日曆）':''
  const stale=w.target!==target
  $('workerStatus').textContent=stale?'等待同步':label(w.status)
  const summary=$('workerSummary'),log=$('workerLog')

@@ -1,7 +1,14 @@
 <!doctype html><meta charset="utf-8">
-<style>body{font:15px system-ui;background:#0e2b39;color:#edf7fa;padding:16px}pre{line-height:1.7}button{background:#94ead9;padding:10px;border:0;border-radius:6px}</style>
+<style>
+body{font:14px system-ui;background:#0e2b39;color:#edf7fa;padding:12px;max-width:640px;margin:auto}
+pre{line-height:1.8;overflow:auto}button{background:#164453;color:white;padding:10px;border:0;border-radius:6px;cursor:pointer}
+button:disabled{opacity:.5}#deliver{background:#94ead9;color:#092c37;font-weight:bold}
+small,output{display:block;margin:10px 0;color:#bedbe1}output{color:#94ead9}
+</style>
 <h2>TX-1 · 1 分 K</h2>
-收錄開啟 DevTools 後的指定回應。僅在此瀏覽器暫存，後續寫入時清理七天前資料。
-<pre></pre><p></p><button disabled>匯出本機 JSON</button>
+<small>先開 F12 再移動圖表。只收開啟後收到的分鐘回應，包含畫面外已載入的資料。日期為台北時間。</small>
+<pre></pre><p></p>
+<button id="deliver" disabled>送到自動匯入資料夾</button>
+<button id="save" disabled>另存 JSON</button>
 <button id="recover">匯出上次暫存</button><output></output>
-<div>在 Invest Dashboard 的「台指期籌碼」選取此檔，先檢查再入庫。</div>
+<small>目的地為下載目錄下的 Invest-TX-Inbox。送出後可繼續往前瀏覽。可分批送出，Dashboard 會核對缺段。暫存於後續寫入時清理七天前資料。</small>
