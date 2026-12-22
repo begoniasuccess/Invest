@@ -10,15 +10,27 @@ function deliver(download){
   if(sending || pending)return;
   sending=true;
   try {
+    const count=Object.values(data).reduce((n,m)=>n+m.size,0);
+    if(!count)return;
+    const next=Math.max(Date.now(),session+1);
     download(snapshot(),"invest-tx-inbox-");
-    notice="已請 Chrome 下載。請保留檔名，排程會自動移入收件匣。請至 Dashboard 確認，面板保留本批供重試。";
+    if(storageFailed || saved!==count){
+      notice="已請 Chrome 下載，備份不完整，保留本批。請先核對下載結果。";
+      return;
+    }
+    notice="已請 Chrome 下載 "+count+" 筆"+(errors?"（異常 "+errors+" 次，請核對缺段）":"")+
+      "。已開始新批次，請於 Dashboard 確認入庫。";
+    session=next;
+    for(const group of Object.values(data))group.clear();
+    saved=errors=0;
   }catch{
     notice="無法下載或超過 32 MB，請另存 JSON。";
   }finally{sending=false}
 }
 
 let saved = 0, storageFailed = false;
-const session = Date.now();
+// Each batch keeps its own recovery key, including within one DevTools session.
+let session = Date.now();
 const historyDB = typeof indexedDB === "undefined" ? null : new Promise(resolve=>{
   const open = indexedDB.open("invest-tx-minute",1);
   open.onupgradeneeded = ()=>open.result.createObjectStore("chunks",{autoIncrement:true})
@@ -91,7 +103,7 @@ chrome.devtools.panels.create("Invest TX", "", "panel.html", panel=>{
     const doc = win.document;
     const save = doc.querySelector("#save");
     const send = doc.querySelector("#deliver");
-    send.onclick = ()=>deliver(download);
+    send.onclick = ()=>{deliver(download);update()};
     let last="";
     function update(){
       const entries = Object.entries(data);
