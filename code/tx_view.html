@@ -48,6 +48,13 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 </aside>
 <div style="min-width:0">
 <article>
+<section><h2>本機回補 · 1 分 K</h2><span class="tag" id="target"></span></section>
+<small>在 Chrome 開啟 F12 → Invest TX，正常瀏覽後匯出 JSON。選檔檢查會保存本機快取，留空則只查既有快取。</small>
+<p class="flex"><input style="max-width:100%" type="file" id="batch" accept=".json">
+<button id="preview">檢查快取與檔案</button><button id="commit" disabled>確認入庫</button></p>
+<div role="status" id="result" style="overflow-wrap:anywhere"></div>
+</article>
+<article>
 <section><div class="flex"><h2>交易日</h2><button id="older" title="較早一日">‹</button><select id="day" aria-label="已入庫交易日"></select><button id="newer" title="較新一日">›</button></div>
 <nav id="sessions"><button class="active" data-s="all">全日</button><button data-s="night">夜盤</button><button data-s="day">日盤</button></nav></section>
 <section><small id="counts"></small><div class="flex"><select id="span" aria-label="顯示範圍"><option value="0">全部分鐘</option><option value="240">240 分鐘</option><option value="120">120 分鐘</option><option value="60">60 分鐘</option></select><button id="latest">最新入庫日</button></div></section>
@@ -103,11 +110,40 @@ function dayAudit(a){
   }
  }
 }
+let target,preview
+function invalidate(){preview=null;$('commit').disabled=true}
+$('batch').onchange=()=>{invalidate();$('result').textContent=''}
+async function offline(commit){
+ const day=target,file=$('batch').files[0],last=preview
+ if(!day || (commit&&(!last?.ready||last.target!==day)))return
+ invalidate()
+ $('preview').disabled=$('batch').disabled=true
+ $('result').textContent='核對本機資料中…'
+ try{
+  if(file&&file.size>32*1024*1024)throw Error('檔案超過 32 MB')
+  const body=commit?{fingerprint:last.fingerprint}:file?{payload:JSON.parse(await file.text())}:{}
+  const response=await fetch('./offline?day='+day,{method:'POST',
+   headers:{'Content-Type':'application/json','X-Invest-TX':'1'},body:JSON.stringify(body)})
+  const r=await response.json()
+  if(!response.ok)throw Error(r.detail||'請確認本機服務')
+  const state=r.committed?'已入庫':r.ready?'可入庫':'未齊全，保留進度'
+  $('result').textContent=[day,state,'七來源齊全　夜盤 '+r.night+'/840　日盤 '+r.day+'/300',
+   ...Object.entries(kinds).map(([k,label])=>label+' '+r.audit[k].minutes+' 分鐘')].join('　')
+  if(r.committed){$('batch').value='';await refresh();$('day').value=day;await loadDay()}
+  else if(day===target){preview=r;$('commit').disabled=!r.ready}
+ }catch(e){$('result').textContent=e instanceof SyntaxError?'請選擇有效的 Invest TX JSON':e.message}
+ finally{$('preview').disabled=$('batch').disabled=false}
+}
+$('preview').onclick=()=>offline(false)
+$('commit').onclick=()=>offline(true)
 async function refresh(){
  try{
  const d=await api('./progress'),m=d.progress.find(r=>r.period==='1m'),daily=d.progress.find(r=>r.period==='1d')
  const old=$('day').value
  dates=d.dates
+ if(target!==m.before_or_on)invalidate()
+ target=m.before_or_on
+ $('target').textContent='待補 '+target
  qualitySummary()
  $('stats').replaceChildren(node('b',fmt(dates.length),'big'),node('span','個交易日'))
  stat('stats','已入庫分鐘',fmt(m.rows_n));stat('stats','最新',m.newest||'—');stat('stats','最早',m.oldest||'—')

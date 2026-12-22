@@ -1,13 +1,16 @@
-"""Read-only loopback viewer for TX backfill and intraday data."""
+"""Loopback viewer and explicit two-stage TX import."""
+import json
 from datetime import date
 from pathlib import Path
 
 import psycopg
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 from psycopg.rows import dict_row
 
 from common import db
+from tx_offline import process
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -58,6 +61,30 @@ def progress():
                 ORDER BY started_at DESC, id DESC LIMIT 8
             """).fetchall(),
         }
+
+
+@app.post("/offline")
+async def offline(request: Request, day: date):
+    host = request.headers.get("host", "")
+    if (request.client is None or request.client.host not in ("127.0.0.1", "::1")
+            or request.headers.get("origin") != "http://" + host
+            or request.headers.get("x-invest-tx") != "1"
+            or request.headers.get("content-type") != "application/json"):
+        raise HTTPException(403, "僅允許本機 Dashboard")
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 32 * 1024 * 1024:
+            raise HTTPException(413, "檔案超過 32 MB")
+    try:
+        data = json.loads(body)
+        if not isinstance(data, dict) or set(data) not in (set(), {"payload"}, {"fingerprint"}):
+            raise ValueError()
+        return await run_in_threadpool(process, day, **data)
+    except (json.JSONDecodeError, UnicodeError, RecursionError, TypeError, OverflowError):
+        raise HTTPException(400, "JSON 格式錯誤") from None
+    except ValueError as exc:
+        raise HTTPException(409, str(exc) or "匯入格式錯誤") from None
 
 
 @app.get("/minute")

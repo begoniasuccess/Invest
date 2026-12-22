@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "Invest TX 本機行情",
+  "version": "1.0.0",
+  "description": "僅在開啟開發者工具期間整理 TX 全日 1 分鐘歷史回應，手動匯出本機檔案。",
+  "devtools_page": "devtools.html"
+}
