@@ -51,6 +51,15 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <section><h2>離線工作佇列</h2><span id="workerStatus" class="tag"></span></section>
 <div id="workerSummary"></div>
 <p id="workerGaps" style="overflow-wrap:anywhere"></p>
+<section class="flex"><h2>手動回補</h2><button id="guide" disabled>開始追蹤</button></section>
+<p id="guideStatus" role="status"></p>
+<details id="guideSteps"><summary>如何手動下載及入庫</summary>
+<ol style="padding-left:22px;line-height:1.8">
+<li>先按下方「立即掃描並入庫」檢查本機檔案，再按「開始追蹤」固定待補日。</li>
+<li>Chrome 開啟期天經典看盤，先開 F12 → Invest TX，再選 TX-1 全日 1 分 K。緩慢向左平移到提示時段，每次等七組讀取完成。避免日期跳轉。</li>
+<li>讀取中為 0 後，按一次「送到自動匯入資料夾」，保留原檔名存到 Windows「下載」。有異常、限流或任一組達 22,000 筆就停止平移，先核對已下載的部分。</li>
+<li>下載完成等 5 秒，按「立即掃描並入庫」，或等 5 分鐘排程。此頁每分鐘更新。只看到「已存快取」仍需核對追蹤結果。原始 Null 不用補。</li>
+</ol></details>
 <div style="background:#f1f7f6;padding:12px;border-radius:8px">
 <section><h2>手動收件匣</h2><small id="inboxCount"></small></section>
 <code id="inboxPath" style="word-break:break-all"></code>
@@ -126,6 +135,24 @@ function dayAudit(a){
  }
 }
 let target,preview
+let tracked=null
+function manualStatus(day,current,p,covered,status){
+ if(!day)return '等待本機進度'
+ if(covered.has(day))return day+' 已入庫並通過分鐘檢查（1,140 / 1,140）。下一個待補日 '+current
+ if(day!==current)return day+' 尚無完整驗證紀錄，請核對分鐘品質。'
+ if(status!=='need_capture'||!p)return day+' 請先核對離線工作佇列，暫停下載。'
+ const ranges=Object.values(p.gaps||{}).flatMap(g=>g.ranges||[])
+ if(!ranges.length)return day+' 請查看來源明細，確認缺欄或衝突後再操作。'
+ const start=Math.min(...ranges.map(r=>r[0])),end=Math.max(...ranges.map(r=>r[1]))
+ return day+' 交易日 · 夜盤 '+p.night+'/840 · 日盤 '+p.day+'/300 · 待補範圍（台北時間）'+
+   clock(start)+' ～ '+clock(end)+'。各來源缺段見下方明細。'
+}
+$('guide').onclick=()=>{
+ tracked=tracked?null:target
+ $('guideSteps').open=!!tracked
+ $('guide').textContent=tracked?'結束追蹤':'開始追蹤'
+ refresh()
+}
 const workerLabels={need_capture:'等待網站資料',blocked:'需人工核對',pending:'待續傳',retry:'等待重試',
  ok:'已驗證',busy:'執行中',capture_issue:'擷取受阻',started:'本日已啟動擷取',received:'已接收'}
 function showWorker(w){
@@ -152,6 +179,8 @@ function showWorker(w){
  summary.replaceChildren();log.replaceChildren()
  summary.append(node('small','最近提交 '+when(w.last_ok)+'　接收匯出檔 '+when(w.received)+'　工作檢查 '+when(w.heartbeat)))
  const p=stale?null:w.preview
+ $('guide').disabled=!tracked&&(!target||!p||w.status!=='need_capture')
+ $('guideStatus').textContent=(tracked?'追蹤中 · ':'')+manualStatus(tracked||target,target,p,covered,w.status)
  const messages=[]
  if(p){
   messages.push(target+'　七來源齊全 '+(p.day+p.night)+' / 1,140 分鐘')
