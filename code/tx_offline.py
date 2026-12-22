@@ -11,6 +11,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from common import db
+from common.trading_calendar import TX_CLOSED
 from tx_quality import FIELDS, audit_day, can_advance, expected_minutes, summarize
 
 ROOT = Path(__file__).resolve().parents[1] / "research/tx_chip_feasibility/cache"
@@ -113,14 +114,6 @@ def cached(root, expected=None):
             yield from groups.items()
     finally:
         index.close()
-
-
-# TAIFEX 115 年開休市表（台期交字第1140003036號）及 10/22 颱風休市公告。
-# Only full closures. Never infer a holiday from a missing stock calendar row.
-TX_CLOSED = sorted({date(2026, m, d) for m, d in (
-    (1, 1), (2, 27), (4, 3), (4, 6), (5, 1), (6, 19), (9, 25),
-    (9, 28), (10, 9), (10, 23), (10, 26), (12, 25)
-)} | {date(2026, 2, d) for d in range(12, 23)})
 
 
 def sessions(day, previous):

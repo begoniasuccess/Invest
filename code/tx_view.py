@@ -48,10 +48,21 @@ def index():
 
 @app.get("/progress")
 def progress():
+    calendar = None
+    try:
+        with tx_worker.connection(calendar=True) as cal:
+            calendar = cal.execute("""
+                SELECT checked_at, review, problem,
+                    (SELECT removed FROM raw_finmind.calendar_sync_log WHERE cardinality(removed)>0
+                     ORDER BY id DESC LIMIT 1)
+                FROM raw_finmind.calendar_sync_log ORDER BY id DESC LIMIT 1""").fetchone()
+    except psycopg.Error:
+        pass  # Older installations may not have run their first calendar sync yet.
     with connect() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         return {
             "worker": tx_worker.status(),
+            "calendar_sync": calendar,
             "progress": c.execute("SELECT * FROM tx.progress ORDER BY period DESC").fetchall(),
             "dates": c.execute("""
                 SELECT trade_date, rows_n, quality, loaded_at,

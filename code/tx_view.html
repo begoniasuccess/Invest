@@ -50,6 +50,7 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <article>
 <section><h2>離線工作佇列</h2><span id="workerStatus" class="tag"></span></section>
 <div id="workerSummary"></div>
+<small id="calendarSync"></small>
 <p id="workerGaps" style="overflow-wrap:anywhere"></p>
 <section class="flex"><h2>手動回補</h2><button id="guide" disabled>開始追蹤</button></section>
 <p id="guideStatus" role="status"></p>
@@ -247,6 +248,10 @@ async function refresh(){
  if(target!==m.before_or_on)invalidate()
  target=m.before_or_on
  showWorker(d.worker||{})
+ const cal=d.calendar_sync
+ $('calendarSync').textContent=cal?'交易日曆檢查 '+clock(cal[0])+
+   (cal[2]?' · '+cal[2]:'')+(cal[1].length?' · 待核對 '+cal[1].join('、'):'')+
+   (cal[3]?.length?' · 最近排除休市日 '+cal[3].join('、'):''):'交易日曆尚無同步紀錄或暫時無法讀取'
  $('target').textContent='待補 '+target
  qualitySummary()
  $('stats').replaceChildren(node('b',fmt(dates.length),'big'),node('span','個交易日'))

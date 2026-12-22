@@ -109,81 +109,20 @@ os.makedirs(storageDir_twDailyPriceAdj, exist_ok=True)
 # 台股交易日
 # =========================================================
 def get_tw_stock_trading_dates() -> pd.DataFrame:
-    """
-    取得台股交易日，寫入 SQLite 後回傳 DataFrame。
-    """
-
-    print("--- run finMind.get_tw_stock_trading_dates ---")
-
+    """同步 FinMind 與本機 PostgreSQL 交易日，保留獨立夜盤。"""
+    from common.trading_calendar import synchronize
     target_table = "fm_taiwan_stock_trading_date"
-
-    parameter = {
-        "dataset": "TaiwanStockTradingDate",
-    }
+    parameter = {"dataset": "TaiwanStockTradingDate"}
 
     headers = {
         "Authorization": f"Bearer {token}"
     }
 
-    resp = requests.get(apiUrl, headers=headers, params=parameter)
+    resp = requests.get(apiUrl, headers=headers, params=parameter, timeout=20)
     resp.raise_for_status()
+    result = synchronize(resp.json())
+    print("交易日曆", result)
 
-    json_data = resp.json()
-
-    if "data" not in json_data:
-        raise ValueError(f"FinMind 回傳格式異常：{json_data}")
-
-    df = pd.DataFrame(json_data["data"])
-
-    if df.empty:
-        print("⚠️ FinMind TaiwanStockTradingDate 回傳空資料，改讀取本地資料表")
-        return db.sql_to_df(
-            f"""
-            SELECT
-                date
-            FROM {target_table}
-            ORDER BY date
-            """
-        )
-
-    # =====================================================
-    # 資料清洗
-    # =====================================================
-    df = utils._normalize_date_col(df, "date")
-
-    df = df[["date"]].copy()
-    df = df.dropna(subset=["date"])
-    df = df.drop_duplicates(subset=["date"])
-    df = df.sort_values("date").reset_index(drop=True)
-
-    print(df.head())
-    print(df.tail())
-
-    # =====================================================
-    # Upsert 入庫
-    # =====================================================
-    upsert_sql = f"""
-    INSERT INTO {target_table}
-    (
-        date
-    )
-    VALUES (?)
-    ON CONFLICT(date) DO NOTHING
-    """
-
-    params = list(
-        df[["date"]].itertuples(index=False, name=None)
-    )
-
-    if params:
-        db.execute_sql(upsert_sql, params)
-        print(f"✅ 已寫入/略過既有交易日資料：{len(params)} 筆")
-    else:
-        print("⚠️ 無資料可寫入")
-
-    # =====================================================
-    # 從 DB 讀回並回傳
-    # =====================================================
     result_df = db.sql_to_df(
         f"""
         SELECT
