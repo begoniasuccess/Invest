@@ -2,53 +2,21 @@
 const data = Object.fromEntries([...series].map(k=>[k,new Map()]));
 let errors = 0, pending = 0;
 let sending = false, notice = "";
-const folder = "Invest-TX-Inbox";
+
 const snapshot = ()=>Object.fromEntries(Object.entries(data).map(([k,v])=>[k,[...v.values()]]));
 const localTime = t=>new Date(t+28800000).toISOString().slice(0,16).replace("T"," ");
 
-function downloadFinished(id){
-  return new Promise((resolve,reject)=>{
-    const limit=Date.now()+120000;
-    async function check(){
-      try {
-        const [file]=await chrome.downloads.search({id});
-        if(!file || file.state==="interrupted" || Date.now()>limit)throw Error();
-        if(file.state==="complete"){
-          const parts=file.filename.replaceAll("\\","/").split("/");
-          if(parts.at(-2)!==folder || !/^invest-tx-1m-\d{13}\.json$/.test(parts.at(-1)))throw Error();
-          resolve();
-        } else setTimeout(check,750);
-      }catch{reject(Error())}
-    }
-    check();
-  });
-}
-
-async function deliver(permissions=chrome.permissions){
+function deliver(download){
   if(sending || pending)return;
   sending=true;
-  notice="正在儲存…";
-  let url;
   try {
-    if(!await permissions.request({permissions:["downloads"]})){
-      notice="未授權。可另存 JSON 後自行放入收件匣。";
-      return;
-    }
-    if(pending){notice="新回應仍在讀取，請稍後再送出。";return}
-    const payload=snapshot();
-    const blob=new Blob([JSON.stringify(payload)],{type:"application/json"});
-    if(blob.size>32*1024*1024){notice="檔案過大，請先另存並分批處理。";return}
-    url=URL.createObjectURL(blob);
-    const id=await chrome.downloads.download({url,filename:folder+"/invest-tx-1m-"+Date.now()+".json",
-      conflictAction:"uniquify",saveAs:false});
-    await downloadFinished(id);
-    for(const [key,rows] of Object.entries(payload)){
-      for(const row of rows)if(data[key].get(row.time)===row)data[key].delete(row.time);
-    }
-    notice="已存入下載目錄的收件匣。請到 Dashboard 確認入庫結果。";
-  }catch{notice="未確認檔案進入指定資料夾，已保留本批。請核對下載紀錄。"}
-  finally{if(url)URL.revokeObjectURL(url);sending=false}
+    download(snapshot(),"invest-tx-inbox-");
+    notice="已請 Chrome 下載。請保留檔名，排程會自動移入收件匣。請至 Dashboard 確認，面板保留本批供重試。";
+  }catch{
+    notice="無法下載或超過 32 MB，請另存 JSON。";
+  }finally{sending=false}
 }
+
 let saved = 0, storageFailed = false;
 const session = Date.now();
 const historyDB = typeof indexedDB === "undefined" ? null : new Promise(resolve=>{
@@ -123,7 +91,7 @@ chrome.devtools.panels.create("Invest TX", "", "panel.html", panel=>{
     const doc = win.document;
     const save = doc.querySelector("#save");
     const send = doc.querySelector("#deliver");
-    send.onclick = ()=>deliver(win.chrome.permissions);
+    send.onclick = ()=>deliver(download);
     let last="";
     function update(){
       const entries = Object.entries(data);
@@ -143,10 +111,12 @@ chrome.devtools.panels.create("Invest TX", "", "panel.html", panel=>{
         (errors ? "　部分回應未收錄，請核對缺段。" : "");
       save.disabled = send.disabled = sending || !!pending || !entries.some(([,v])=>v.size);
     }
-    function download(payload){
+    function download(payload,prefix="invest-tx-1m-"){
       const a = doc.createElement("a");
-      a.href = win.URL.createObjectURL(new Blob([JSON.stringify(payload)],{type:"application/json"}));
-      a.download = "invest-tx-1m-"+Date.now()+".json";
+      const blob=new Blob([JSON.stringify(payload)],{type:"application/json"});
+      if(prefix==="invest-tx-inbox-" && blob.size>32*1024*1024)throw Error();
+      a.href = win.URL.createObjectURL(blob);
+      a.download = prefix+Date.now()+".json";
       a.click();
       setTimeout(()=>win.URL.revokeObjectURL(a.href),10000);
     }

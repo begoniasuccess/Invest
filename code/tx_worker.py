@@ -141,6 +141,7 @@ def receive(q, path, *, manual=False):
 
 def scan(q, folder, limit=6):
     folder.mkdir(parents=True, exist_ok=True)
+    tx_inbox.collect(folder, limit)
     for i, (path, signature, stable) in enumerate(tx_inbox.candidates(q, folder)):
         if i >= limit or not stable:
             break

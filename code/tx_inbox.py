@@ -8,6 +8,35 @@ FOLDER = Path.home() / "Downloads" / "Invest-TX-Inbox"
 NAME = re.compile(r"invest-tx-1m-\d{13}(?: \(\d+\))?\.json")
 
 
+def downloads(folder):
+    for path in folder.parent.glob("invest-tx-inbox-*.json"):
+        name = path.name.replace("invest-tx-inbox-", "invest-tx-1m-", 1)
+        if not NAME.fullmatch(name):
+            continue
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            yield path, name, time.time() - info.st_mtime >= 3
+
+
+def collect(folder, limit):
+    if folder.resolve() != folder.absolute():
+        raise ValueError("收件匣路徑不可為連結")
+    for path, name, stable in downloads(folder):
+        if not stable:
+            continue
+        dest = folder / name
+        # Windows rename never replaces an existing file.
+        if dest.exists() or dest.is_symlink():
+            dest = folder / (name.split(" ")[0].removesuffix(".json") + f" ({time.time_ns()}).json")
+        path.rename(dest)
+        limit -= 1
+        if not limit:
+            break
+
+
 def candidates(q, folder):
     if not folder.is_dir():
         return
@@ -29,6 +58,8 @@ def candidates(q, folder):
 
 
 def pending(q, folder):
+    if next(downloads(folder), None) is not None:
+        return True
     if not q.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='deliveries'").fetchone():
         return True
     return next(candidates(q, folder), None) is not None

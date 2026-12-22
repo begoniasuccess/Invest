@@ -31,22 +31,12 @@ assert.equal(vm.runInContext("data.TX1.size",context),1);
 assert.equal(vm.runInContext("JSON.stringify([...data.iv.values()][0])",context),
              JSON.stringify({time:Date.UTC(2020,0,3),open:null,volume:0}));
 
-async function testDelivery(){
-  context.Blob=Blob;
-  let filename;
-  context.chrome.permissions={request:async()=>false};
-  await vm.runInContext("deliver()",context);
-  assert.equal(vm.runInContext("data.TX1.size",context),1);
-  context.chrome.permissions.request=async()=>true;
-  context.chrome.downloads={
-    download:async o=>{filename=o.filename;return 2},
-    search:async()=>[{state:"interrupted"}],
-  };
-  await vm.runInContext("deliver()",context);
-  assert.equal(vm.runInContext("data.TX1.size",context),1);
-  assert.match(filename,/^Invest-TX-Inbox\/invest-tx-1m-\d{13}\.json$/);
-  context.chrome.downloads.search=async()=>[{state:"complete",filename:"downloads/"+filename}];
-  await vm.runInContext("deliver()",context);
-  assert.equal(vm.runInContext("data.TX1.size+data.iv.size",context),0);
-}
-testDelivery().catch(e=>{console.error(e);process.exitCode=1});
+let batch;
+context.storeBatch=(payload,prefix)=>{batch={payload,prefix}};
+vm.runInContext("deliver(storeBatch)",context);
+assert.equal(batch.prefix,"invest-tx-inbox-");
+assert.equal(batch.payload.TX1.length,1);
+assert.equal(batch.payload.iv.length,1);
+vm.runInContext("deliver(()=>{throw Error()})",context);
+assert.equal(vm.runInContext("data.TX1.size",context),1);
+assert.match(vm.runInContext("notice",context),/無法下載/);

@@ -23,6 +23,26 @@ class WorkerTest(unittest.TestCase):
             override.start()
             self.addCleanup(override.stop)
 
+    def test_one_click(self):
+        folder = w.tx_inbox.FOLDER
+        folder.mkdir()
+        path = folder.parent / "invest-tx-inbox-1700000000000.json"
+        manual = folder.parent / "invest-tx-1m-1700000000000.json"
+        manual.write_text("manual")
+        path.write_text("batch")
+        (folder / manual.name).write_text("original")
+        with closing(w.open_queue()) as q:
+            self.assertTrue(w.tx_inbox.pending(q, folder))
+            w.tx_inbox.collect(folder, 6)
+            self.assertTrue(path.exists())
+            os.utime(path, (1, 1))
+            w.tx_inbox.collect(folder, 6)
+            self.assertFalse(path.exists())
+            self.assertTrue(manual.exists())
+            self.assertEqual((folder / manual.name).read_text(), "original")
+            self.assertEqual(sorted(p.read_text() for p, _, _ in w.tx_inbox.candidates(q, folder)),
+                             ["batch", "original"])
+
     def test_receive_without_db_and_duplicate(self):
         path = w.QUEUE.parent / "invest-tx-1m-1700000000000.json"
         payload = {name: [] for name in w.tx.NAMES}
