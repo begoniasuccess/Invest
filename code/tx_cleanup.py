@@ -22,15 +22,20 @@ def verified(conn, payload):
     for i in range(0, len(times), 1500):
         stamps = times[i:i+1500]
         remaining = sum(len(expected[t]) for t in stamps)
-        for t, name, raw in conn.execute("""
-            SELECT s.stamp,s.series,s.payload FROM tx.source s
-            JOIN tx.bars b USING(period,stamp)
-            JOIN tx.indicators i USING(period,stamp)
+        # Filter each indexed relation before fetching the much larger JSON payloads.
+        eligible = conn.execute("""
+            SELECT b.stamp FROM tx.bars b
             JOIN tx.coverage c ON c.period=b.period AND c.trade_date=b.trade_date
-            WHERE s.period='1m' AND s.stamp=ANY(%s) AND c.rows_n=1140
+            WHERE b.period='1m' AND b.stamp=ANY(%s) AND c.rows_n=1140
               AND c.minute_audit->'missing'->>'minutes'='0'
               AND c.minute_audit->'source'->>'minutes'='0'
               AND c.minute_audit->'check'->>'minutes'='0'
+            INTERSECT SELECT stamp FROM tx.indicators WHERE period='1m' AND stamp=ANY(%s)
+        """, (stamps, stamps))
+        if {r[0] for r in eligible} != set(stamps):
+            return False
+        for t, name, raw in conn.execute("""
+            SELECT stamp,series,payload FROM tx.source WHERE period='1m' AND stamp=ANY(%s)
         """, (stamps,)):
             if name in expected[t]:
                 if raw != expected[t].pop(name):
@@ -48,22 +53,22 @@ def matches(path, signature, limit):
             and signature == f"{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}")
 
 
-def prune(q, connect, now, limit):
+def prune(q, connect, now, limit, *, revisit=True):
     folder = tx_inbox.FOLDER
     if not folder.is_dir() or folder.resolve() != folder.absolute():
-        return
+        return False
     q.execute("""CREATE TABLE IF NOT EXISTS cleanup(
         name TEXT PRIMARY KEY, signature TEXT, checked INTEGER, result TEXT, bytes INTEGER)""")
-    last_import = q.execute("SELECT max(at) FROM events WHERE status='ok'").fetchone()[0] or 0
+    last_import = (q.execute("SELECT max(at) FROM events WHERE status='ok'").fetchone()[0] or 0) if revisit else 0
     eligible = {name: sig for name, sig in q.execute("""
         SELECT d.name,d.signature FROM deliveries d LEFT JOIN cleanup c
         ON d.name=c.name AND d.signature=c.signature
-        WHERE d.status IN ('cached','duplicate') AND d.at<=?
-          AND (c.checked IS NULL OR (c.result='retained' AND c.checked<=?)
+        WHERE d.status IN ('cached','duplicate')
+          AND (c.checked IS NULL OR (c.result='retained' AND c.checked<?)
                OR (c.result='error' AND c.checked<=?))
-        ORDER BY c.checked NULLS FIRST,d.at,d.name""", (now-7*DAY, last_import, now-DAY))}
+        ORDER BY c.checked NULLS FIRST,d.at,d.name""", (last_import, now-DAY))}
     if not eligible:
-        return
+        return False
     present = {p.name for p in folder.glob('invest-tx-1m-*.json')}
     budget = 32*1024*1024
     count = 0
@@ -78,7 +83,7 @@ def prune(q, connect, now, limit):
                     continue
                 size = path.stat().st_size
                 if count >= 6 or size > budget:
-                    break
+                    return True
                 count += 1
                 budget -= size
                 result = "retained"
@@ -96,3 +101,4 @@ def prune(q, connect, now, limit):
                 result = "error"
                 size = 0
             q.execute("INSERT OR REPLACE INTO cleanup VALUES(?,?,?,?,?)", (name, sig, now, result, size))
+    return False

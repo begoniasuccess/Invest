@@ -34,10 +34,12 @@ class WorkerTest(unittest.TestCase):
                           (path.name, sig, now if i==1 else 1, "rejected" if i==2 else "cached", ""))
             paths[3].write_text("changed")
             connect.return_value.__enter__.return_value.execute.side_effect = [
-                [], [(t,"iv",row)], [(t,"iv",dict(time=t,open=1))]]
+                [], [(t,)], [(t,"iv",row)], [(t,)], [(t,"iv",dict(time=t,open=1))],
+                [(t,)], [(t,"iv",row)]]
             w.tx_cleanup.prune(q, connect, now, w.MAX_BYTES)
             self.assertFalse(paths[0].exists())
-            self.assertTrue(all(p.exists() for p in paths[1:]))
+            self.assertFalse(paths[1].exists())  # Received this second.
+            self.assertTrue(all(p.exists() for p in paths[2:]))
             w.tx_cleanup.prune(q, connect, now+86400, w.MAX_BYTES)
             connect.assert_called_once()
 

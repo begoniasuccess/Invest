@@ -24,7 +24,8 @@ def due(now):
         retry = int(state.get("retry", 0))
         if retry:
             return now >= retry
-        return (time.localtime(now).tm_hour == 19 and 30 <= time.localtime(now).tm_min < 35 or
+        return (state.get("cleanup_pending") == "true" or
+                time.localtime(now).tm_hour == 19 and 30 <= time.localtime(now).tm_min < 35 or
                 state.get("status") != '"need_capture"' or
                 now - int(state.get("tick", 0)) >= 3600 or
                 db.execute("SELECT 1 FROM inbox WHERE done IS NULL").fetchone() is not None)
