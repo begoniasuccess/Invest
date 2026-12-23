@@ -400,7 +400,7 @@ def run(path=None, force=False, full=False, tick=False):
             state = get(q, "status")
             if state in ("need_capture", "pending"):
                 try:
-                    more = tx_cleanup.prune(q, connection, int(time.time()), MAX_BYTES,
+                    more = tx_cleanup.prune(q, connection, int(time.time()), MAX_BYTES, end=END,
                                             revisit=state != "pending")
                     put(q, "cleanup_pending", more)
                     put(q, "cleanup_error", "")

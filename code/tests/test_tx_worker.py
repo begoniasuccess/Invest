@@ -13,6 +13,24 @@ import tx_worker as w
 
 
 class WorkerTest(unittest.TestCase):
+    def test_split_delivery(self):
+        folder = w.tx_inbox.FOLDER
+        folder.mkdir()
+        t = 1700000040000
+        path = folder / f"invest-tx-1m-{t}.json"
+        rows = [dict(time=t+i*60000, open=None) for i in range(4)]
+        payload = {k: [] for k in w.tx.NAMES}
+        payload["iv"] = rows
+        path.write_text(json.dumps(payload))
+        with closing(w.open_queue()) as q, patch.object(w, "connection") as conn:
+            _, sig, _ = next(w.tx_inbox.candidates(q, folder))
+            conn.execute.side_effect = [[(t,), (t+60000,)],
+                                        [(t,"iv",rows[0]), (t+60000,"iv",dict(rows[1],open=1))]]
+            w.tx_cleanup.compact(conn, path, sig, w.MAX_BYTES, t+120000)
+            self.assertEqual(json.loads(path.read_bytes())["iv"], rows[1:3])
+            archive, = (folder/"outside").glob("*.json")
+            self.assertEqual(json.loads(archive.read_bytes())["iv"], rows[3:])
+
     def test_cleanup_verified_only(self):
         folder = w.tx_inbox.FOLDER
         folder.mkdir()
