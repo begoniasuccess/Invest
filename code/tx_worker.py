@@ -11,6 +11,7 @@ import psycopg
 
 import tx_offline as tx
 import tx_inbox
+import tx_cleanup
 from tx_quality import TAIPEI
 
 QUEUE = tx.ROOT / "queue.sqlite3"
@@ -396,6 +397,13 @@ def run(path=None, force=False, full=False, tick=False):
                 put(q, "attempt", 0)
             put(q, "heartbeat", now)
             run_local(q, full)
+            if tick and get(q, "status") == "need_capture" and now-get(q, "cleanup_at", 0) >= 3600:
+                try:
+                    tx_cleanup.prune(q, connection, now, MAX_BYTES)
+                    put(q, "cleanup_error", "")
+                except (psycopg.Error, sqlite3.Error, OSError) as exc:
+                    put(q, "cleanup_error", type(exc).__name__)
+                put(q, "cleanup_at", now)
             put(q, "attempt", 0)
             put(q, "retry", 0)
         except (psycopg.OperationalError, OSError, sqlite3.OperationalError) as exc:

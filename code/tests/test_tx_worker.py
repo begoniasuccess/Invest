@@ -13,6 +13,41 @@ import tx_worker as w
 
 
 class WorkerTest(unittest.TestCase):
+    def test_cleanup_verified_only(self):
+        folder = w.tx_inbox.FOLDER
+        folder.mkdir()
+        now = 1800000000
+        t = 1700000040000
+        row = dict(time=t, open=None)
+        payload = {k: [] for k in w.tx.NAMES}
+        payload["iv"] = [row]
+        paths = [folder / f"invest-tx-1m-{t+i}.json" for i in range(6)]
+        with closing(w.open_queue()) as q, patch.object(w, "connection") as connect:
+            for i, path in enumerate(paths):
+                path.write_text(json.dumps(payload))
+                os.utime(path, (1, 1))
+            for path, sig, _ in w.tx_inbox.candidates(q, folder):
+                i = paths.index(path)
+                if i == 5:
+                    continue
+                q.execute("INSERT INTO deliveries VALUES(?,?,?,?,?)",
+                          (path.name, sig, now if i==1 else 1, "rejected" if i==2 else "cached", ""))
+            paths[3].write_text("changed")
+            connect.return_value.__enter__.return_value.execute.side_effect = [
+                [], [(t,"iv",row)], [(t,"iv",dict(time=t,open=1))]]
+            w.tx_cleanup.prune(q, connect, now, w.MAX_BYTES)
+            self.assertFalse(paths[0].exists())
+            self.assertTrue(all(p.exists() for p in paths[1:]))
+            w.tx_cleanup.prune(q, connect, now+86400, w.MAX_BYTES)
+            connect.assert_called_once()
+
+    def test_cleanup_incomplete(self):
+        payload = {k: [] for k in w.tx.NAMES}
+        payload["iv"] = [dict(time=1700000040000, open=1)]
+        with patch.object(w, "connection") as connect:
+            connect.execute.return_value = []
+            self.assertFalse(w.tx_cleanup.verified(connect, payload))
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
