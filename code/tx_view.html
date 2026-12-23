@@ -75,13 +75,13 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <ol style="padding-left:22px;line-height:1.8">
 <li>先按下方「立即掃描並入庫」檢查本機檔案，再按「開始追蹤」固定待補日。</li>
 <li>Chrome 開啟期天經典看盤，先開 F12 → Invest TX，再選 TX-1 全日 1 分 K。緩慢向左平移到提示時段，每次等七組讀取完成。避免日期跳轉。</li>
-<li>讀取中為 0 後，按一次「送到自動匯入資料夾」，保留原檔名存到 Windows「下載」。有異常、限流或任一組達 22,000 筆就停止平移，先核對已下載的部分。</li>
+<li>Invest TX 自動分批存至 Windows「下載」。待送、讀取中都歸零且下載完成再關 F12。遇限流或異常先停止平移，查看面板紀錄。</li>
 <li>下載完成等 5 秒，按「立即掃描並入庫」，或等 5 分鐘排程。此頁每分鐘更新。只看到「已存快取」仍需核對追蹤結果。原始 Null 不用補。</li>
 </ol></details>
 <div style="background:#f1f7f6;padding:12px;border-radius:8px">
 <section><h2>手動收件匣</h2><small id="inboxCount"></small></section>
 <code id="inboxPath" style="word-break:break-all"></code>
-<p><small>F12 → Invest TX → 送到自動匯入資料夾。也可放入原版 invest-tx-1m-*.json。每 5 分鐘檢查一次，每輪最多 4 天。仍有完整快取時自動接續，每次最多 10 輪，滿 90 秒後不再開新輪。</small></p>
+<p><small>F12 → Invest TX → 滑動後自動分批下載。也可放入原版 invest-tx-1m-*.json。每 5 分鐘檢查一次，每輪最多 4 天。仍有完整快取時自動接續，每次最多 10 輪，滿 90 秒後不再開新輪。</small></p>
 <div id="monthSummary"></div>
 <div id="deliveries"></div>
 </div>

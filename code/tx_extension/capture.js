@@ -11,25 +11,71 @@ function source(url) {
   if (series.has(key)) return key;
 }
 
-function collect(target, text) {
-  const rows = JSON.parse(text).bars;
-  if (!Array.isArray(rows) || !rows.length || rows.length > 30000) throw Error();
-  const staged = new Map();
-  for (const row of rows) {
-    const t = row.time;
-    if (!Number.isSafeInteger(t) || t % 60000 || t < Date.UTC(2010,0,1) || t > Date.now()) continue;
-    const item = {time:t};
-    for (const field of ["open","high","low","close","volume"]) {
-      if (!Object.hasOwn(row,field)) continue;
-      const n = row[field];
-      if (n !== null && !Number.isFinite(n)) throw Error();
-      item[field] = n;
+const localTime=t=>new Date(t+28800000).toISOString().slice(0,16).replace("T"," ");
+const columns=["open","high","low","close","volume"];
+const required=[columns,["low","high","open"],["close","volume"],["open","low","high"],
+                ["open","high","low","close"],["low"],["volume","open"]];
+const labels=["主圖","主散方向","攻擊力道","掛單能量","選擇權金流","訂單流","波動率及價平"];
+const keys=[...series];
+function collect(target,text,key,warn){
+  const rows=JSON.parse(text).bars;
+  if(!Array.isArray(rows)||!rows.length)throw Error("沒有分鐘資料");
+  const staged=new Map();
+  const fields=required[keys.indexOf(key)];
+  let skipped=0,first="";
+  for(const row of rows){
+    const t=row?.time;
+    let reason="";
+    if(!Number.isSafeInteger(t)||t%60000||t<Date.UTC(2010,0,1)||t>=Math.floor(Date.now()/60000)*60000){
+      reason="無效或未結束分鐘";
+    }else{
+      const item={time:t};
+      for(const field of columns){
+        if(!Object.hasOwn(row,field))continue;
+        const n=row[field];
+        if(n!==null&&(!Number.isFinite(n)||Math.abs(n)>1e15))reason="數值異常";
+        item[field]=n;
+      }
+      if(fields.some(k=>!Object.hasOwn(item,k)))reason="缺必要欄位";
+      if(key==="TX1"&&(fields.some(k=>item[k]===null)||item.volume<0||
+          item.low>Math.min(item.open,item.close)||item.high<Math.max(item.open,item.close)))reason="主圖價格或成交量異常";
+      const old=staged.get(t)||target.get(t);
+      if(old&&JSON.stringify(old)!==JSON.stringify(item))reason="重複分鐘數值衝突";
+      if(!reason&&!old)staged.set(t,item);
+      if(reason)reason+=" "+localTime(t);
     }
-    const old = staged.get(t) || target.get(t);
-    if (old && JSON.stringify(old) !== JSON.stringify(item)) throw Error();
-    if (!old) staged.set(t,item);
+    if(reason){skipped++;first ||= reason}
   }
-  if (target.size + staged.size > 30000) throw Error();
-  for (const [t,r] of staged) target.set(t,r);
+  if(skipped)warn(first+" 等 "+skipped+" 筆未收");
   return [...staged.values()];
+}
+
+// A bit per source per minute. Retain coverage across automatic exports.
+const sessions=new Map();
+function mark(key,rows){
+  const bit=1<<keys.indexOf(key);
+  for(const {time} of rows){
+    const m=(time/60000+480)%1440;
+    const day=m>=525&&m<825;
+    if(!day&&m>=300&&m<900)continue;
+    const offset=day?m-525:(m+540)%1440;
+    const start=time-offset*60000;
+    if(!sessions.has(start))sessions.set(start,new Uint8Array(day?300:840));
+    sessions.get(start)[offset]|=bit;
+  }
+}
+function gaps(now=Date.now()){
+  const result=[];
+  for(const [start,masks] of [...sessions].sort(([a],[b])=>b-a)){
+    const limit=Math.min(masks.length,Math.floor((now-start)/60000));
+    for(let i=0;i<limit;){
+      const mask=masks[i],a=i++;
+      while(i<limit&&masks[i]===mask)i++;
+      if(mask===127)continue;
+      const missing=labels.filter((_,j)=>!(mask&(1<<j)));
+      result.push(localTime(start+a*60000)+" ～ "+localTime(start+(i-1)*60000).slice(11)+
+        " 缺 "+(!mask?"全部":mask===1?"六組附圖":missing.join("、"))+" ("+(i-a)+")");
+    }
+  }
+  return result;
 }

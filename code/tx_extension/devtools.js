@@ -1,148 +1,154 @@
 "use strict";
-const data = Object.fromEntries([...series].map(k=>[k,new Map()]));
-let errors = 0, pending = 0;
-let sending = false, notice = "";
-
-const snapshot = ()=>Object.fromEntries(Object.entries(data).map(([k,v])=>[k,[...v.values()]]));
-const localTime = t=>new Date(t+28800000).toISOString().slice(0,16).replace("T"," ");
-
-function deliver(download){
-  if(sending || pending)return;
+const recent=Object.fromEntries(keys.map(k=>[k,new Map()]));
+const stats=Object.fromEntries(keys.map(k=>[k,{count:0,lo:Infinity,hi:0}]));
+const failed=[];
+let pending=0, sending=false, stopped=false, queued=0, sent=0, timer, dirty=true;
+let notice="等待 TX-1 一分鐘歷史回應", failures=0, dirtySince=0;
+let chain=Promise.resolve(), changed=false;
+const logs=[];
+function log(key,message){
+  const line=localTime(Date.now())+" "+key+" "+message;
+  logs.unshift(line);
+  logs.length=Math.min(logs.length,100);
+  record(line).catch(()=>{notice="異常紀錄無法寫入，請檢查本機空間"});
+}
+function safe(error){
+  return error?.constructor===Error&&/^(跨批數值衝突|沒有分鐘資料|Chrome 下載|下載未確認|本機|檔案超過)/.test(error.message)?error.message.slice(0,120):"回應格式或瀏覽器操作異常";
+}
+function schedule(delay=4500){
+  if(stopped)return;
+  if(sending){changed=true;return}
+  if(failures&&delay<=4500)return;
+  dirtySince ||= Date.now();
+  clearTimeout(timer);
+  timer=setTimeout(drain,Math.min(delay,Math.max(0,60000-(Date.now()-dirtySince))));
+}
+async function drain(){
+  if(sending||stopped)return;
+  clearTimeout(timer);
+  dirtySince=0;
   sending=true;
-  try {
-    const count=Object.values(data).reduce((n,m)=>n+m.size,0);
-    if(!count)return;
-    const next=Math.max(Date.now(),session+1);
-    download(snapshot(),"invest-tx-inbox-");
-    if(storageFailed || saved!==count){
-      notice="已請 Chrome 下載，備份不完整，保留本批。請先核對下載結果。";
-      return;
-    }
-    notice="已請 Chrome 下載 "+count+" 筆"+(errors?"（異常 "+errors+" 次，請核對缺段）":"")+
-      "。已開始新批次，請於 Dashboard 確認入庫。";
-    session=next;
-    for(const group of Object.values(data))group.clear();
-    saved=errors=0;
-  }catch{
-    notice="無法下載或超過 32 MB，請另存 JSON。";
-  }finally{sending=false}
-}
-
-let saved = 0, storageFailed = false;
-// Each batch keeps its own recovery key, including within one DevTools session.
-let session = Date.now();
-const historyDB = typeof indexedDB === "undefined" ? null : new Promise(resolve=>{
-  const open = indexedDB.open("invest-tx-minute",1);
-  open.onupgradeneeded = ()=>open.result.createObjectStore("chunks",{autoIncrement:true})
-    .createIndex("session","session");
-  open.onerror = ()=>{ storageFailed=true; resolve(null); };
-  open.onsuccess = ()=>resolve(open.result);
-});
-
-async function persist(key, rows){
-  pending++;
-  try {
-    const db = await historyDB;
-    if(!db)throw Error();
-    await new Promise((resolve,reject)=>{
-      const tx = db.transaction("chunks","readwrite");
-      const store = tx.objectStore("chunks");
-      store.add({session,key,rows});
-      // Retain at most the last seven days of local recovery records.
-      const old = store.index("session").openKeyCursor(IDBKeyRange.upperBound(session-7*86400000));
-      old.onsuccess = ()=>{
-        const cursor=old.result;
-        if(cursor){store.delete(cursor.primaryKey);cursor.continue()}
-      };
-      tx.oncomplete = resolve;
-      tx.onabort = reject;
+  changed=false;
+  let delay=1200;
+  try{
+    await navigator.locks.request("invest-tx-download",async()=>{
+      const parts=await waiting();
+      if(!parts.length)return;
+      const batch=Date.now();
+      const count=await sendOne(parts,batch);
+      sent++;
+      failures=0;
+      notice="已下載 "+count+" 筆，等待 Dashboard 核對入庫";
     });
-    saved += rows.length;
-  } catch { storageFailed=true; }
-  finally { pending--; }
+    queued=await countWaiting();
+  }catch(e){
+    failures++;
+    stopped=failures>=3;
+    delay=failures===1?15000:60000;
+    notice=stopped?"已暫停，請檢查下載權限或空間後按重試":"下載未確認，保留佇列，稍後重試";
+    log("佇列",safe(e)+" "+notice+" (第 "+failures+" 次)");
+  }finally{
+    sending=false;
+    if(queued||failures||changed)schedule(delay);
+  }
 }
-
-async function recover(){
-  const db = await historyDB;
-  if(!db) throw Error();
-  return new Promise((resolve,reject)=>{
-    const idx = db.transaction("chunks").objectStore("chunks").index("session");
-    const last = idx.openKeyCursor(IDBKeyRange.bound(session-7*86400000,session,false,true),"prev");
-    last.onerror = reject;
-    last.onsuccess = ()=>{
-      if(!last.result){resolve(null);return}
-      const read = idx.getAll(last.result.key);
-      read.onerror = reject;
-      read.onsuccess = ()=>{
-        const groups = Object.fromEntries([...series].map(k=>[k,[]]));
-        for(const entry of read.result)groups[entry.key].push(...entry.rows);
-        resolve(groups);
-      };
-    };
-  });
+async function store(key,rows){
+  if(!rows.length)return;
+  const parts=split(key,rows);
+  try{
+    await saveParts(parts);
+  }catch{
+    failed.push(...parts);
+    stopped=true;
+    notice="本機儲存失敗，請勿關閉 F12，請清出空間後重試";
+    log(key,notice+" "+localTime(rows[0].time)+" 共 "+rows.length+" 筆");
+    return;
+  }
+  queued+=parts.length;
+  const map=recent[key],s=stats[key];
+  for(const row of rows){
+    map.set(row.time,row);
+    if(map.size>24000)map.delete(map.keys().next().value);
+    s.lo=Math.min(s.lo,row.time);
+    s.hi=Math.max(s.hi,row.time);
+  }
+  s.count+=rows.length;
+  mark(key,rows);
+  dirty=true;
+  schedule(queued>=MAX_CHUNKS?0:4500);
 }
 chrome.devtools.network.onRequestFinished.addListener(req=>{
-  if (req.request.method !== "GET") return;
+  if(req.request.method!=="GET")return;
   let key;
-  try { key = source(req.request.url); } catch { return; }
-  if (!key) return;
-  if (req.response.status !== 200) { errors++; return; }
+  try{key=source(req.request.url)}catch{return}
+  if(!key)return;
+  if(req.response.status!==200){log(key,"HTTP "+req.response.status);return}
   pending++;
-  req.getContent((body, encoding)=>{
-    try {
-      const rows=collect(data[key], encoding === "base64" ? atob(body) : body);
-      if(rows.length && historyDB)persist(key,rows);
-    }
-    catch { errors++; }
-    finally { pending--; }
-  });
+  let timedOut=false;
+  const timeout=setTimeout(()=>{timedOut=true;pending--;log(key,"讀取超過 30 秒，請核對缺段")},30000);
+  try{
+    req.getContent((body,encoding)=>{
+      clearTimeout(timeout);
+      if(timedOut)pending++;
+      chain=chain.then(async()=>{
+        const text=encoding==="base64"?atob(body):body;
+        const rows=collect(recent[key],text,key,msg=>log(key,msg));
+        await store(key,rows);
+      }).catch(e=>log(key,safe(e))).finally(()=>pending--);
+    });
+  }catch{clearTimeout(timeout);pending--;log(key,"無法讀取回應")}
 });
-chrome.devtools.panels.create("Invest TX", "", "panel.html", panel=>{
-  let timer;
-  panel.onShown.addListener(win=>{
-    const doc = win.document;
-    const save = doc.querySelector("#save");
-    const send = doc.querySelector("#deliver");
-    send.onclick = ()=>{deliver(download);update()};
-    let last="";
+async function flush(){
+  await chain;
+  failures=0;
+  stopped=false;
+  const retry=failed.splice(0);
+  for(const part of retry)await store(part.key,part.rows);
+  if(!stopped)await drain();
+}
+async function manual(last){
+  try{
+    const payload=last?await previousBatch()||await recover():pack(await waiting());
+    if(!payload||!Object.values(payload).some(a=>a.length)){notice="無可另存資料";return}
+    await download(payload,"invest-tx-1m-",Date.now());
+    notice="已另存副本，未變更自動佇列";
+  }catch{log("另存","無法匯出，請檢查下載權限及磁碟空間")}
+}
+chrome.devtools.panels.create("Invest TX","","panel.html",view=>{
+  let refresh;
+  view.onShown.addListener(win=>{
+    const el=id=>win.document.getElementById(id);
+    el("deliver").onclick=flush;
+    el("save").onclick=()=>manual(false);
+    el("recover").onclick=()=>manual(true);
+    dirty=true;
     function update(){
-      const entries = Object.entries(data);
-      const sizes=entries.map(([,v])=>v.size).join(",");
-      if(sizes!==last){
-        last=sizes;
-        doc.querySelector("pre").textContent = entries.map(([k,v])=>{
-          const times=[...v.keys()];
-          return k.padEnd(18)+String(v.size).padStart(6)+(times.length?
-            "  "+localTime(Math.min(...times))+" ～ "+localTime(Math.max(...times)):"");
-        }).join("\n");
+      el("stats").textContent=keys.map((k,j)=>{
+        const s=stats[k];
+        return labels[j]+"  "+s.count+(s.count?"  "+localTime(s.lo)+" ～ "+localTime(s.hi):"");
+      }).join("\n");
+      el("status").textContent=(stopped?"暫停":sending?"下載中":"自動分批開啟")+
+        " · 讀取中 "+pending+" · 待送塊數 "+queued+" · 已下載 "+sent+" 批 · 暫存失敗 "+failed.length;
+      el("deliver").disabled=sending;
+      el("notice").textContent=notice;
+      el("log").textContent=logs.join("\n")||"沒有異常";
+      if(dirty){
+        const rows=gaps();
+        el("gaps").textContent=rows.join("\n")||(sessions.size?"已觀察時段內暫無缺段":"尚無資料");
+        dirty=false;
       }
-      doc.querySelector("output").textContent=notice;
-      doc.querySelector("p").textContent = "讀取中 "+pending+"　異常 "+errors+"　暫存 "+saved+" 筆"+
-        (entries.some(([,v])=>v.size>=22000) ? "　接近每組 30,000 筆上限，請先送出再往前載入。" : "")+
-        (storageFailed ? "　暫存失敗，關閉前請先匯出。" : "")+
-        (errors ? "　部分回應未收錄，請核對缺段。" : "");
-      save.disabled = send.disabled = sending || !!pending || !entries.some(([,v])=>v.size);
     }
-    function download(payload,prefix="invest-tx-1m-"){
-      const a = doc.createElement("a");
-      const blob=new Blob([JSON.stringify(payload)],{type:"application/json"});
-      if(prefix==="invest-tx-inbox-" && blob.size>32*1024*1024)throw Error();
-      a.href = win.URL.createObjectURL(blob);
-      a.download = prefix+Date.now()+".json";
-      a.click();
-      setTimeout(()=>win.URL.revokeObjectURL(a.href),10000);
-    }
-    save.onclick = ()=>download(snapshot());
-    doc.querySelector("#recover").onclick = async()=>{
-      try {
-        const payload=await recover();
-        if(payload)download(payload);
-        notice = payload ? "已匯出上次暫存" : "七天內無上次暫存";
-      } catch { notice="暫存無法讀取"; }
-    };
-    clearInterval(timer);
+    clearInterval(refresh);
     update();
-    timer = setInterval(update,1000);
+    refresh=setInterval(update,1000);
   });
-  panel.onHidden.addListener(()=>clearInterval(timer));
+  view.onHidden.addListener(()=>clearInterval(refresh));
 });
+async function resume(){
+  try{
+    logs.push(...(await readLog()).reverse());
+    queued=await countWaiting();
+    if(queued)schedule(1000);
+  }catch{stopped=true;notice="佇列讀取失敗，請檢查本機儲存空間"}
+}
+resume();

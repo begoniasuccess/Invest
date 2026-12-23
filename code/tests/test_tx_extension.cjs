@@ -1,61 +1,84 @@
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const vm = require("node:vm");
-const path = require("node:path");
-let receive;
-const context = vm.createContext({URL,chrome:{devtools:{
-  network:{onRequestFinished:{addListener:fn=>{receive=fn}}},
-  panels:{create(){}}
-}}});
-for(const file of ["capture.js","devtools.js"]){
-  vm.runInContext(fs.readFileSync(path.join(__dirname,"../tx_extension",file),"utf8"),context);
-}
-let calls = 0;
-function send(symbol, method="GET", resolution=1, host="tv-signalr.cht.futures-ai.com"){
-  const url = "https://"+host+"/history?agent=futuresai&product=web&symbol="+encodeURIComponent(symbol)+"&resolution="+resolution;
-  receive({request:{method,url},response:{status:200},getContent(callback){
-    calls++;
-    callback(JSON.stringify({bars:[{time:Date.UTC(2020,0,3),open:null,volume:0,extra:"omit"}]}));
-  }});
-}
-send("TX-1","OPTIONS");
-send("TX-1#advance_decline");
-send("TX-1","GET",5);
-send("TX-1","GET",1,"invalid.example");
-assert.equal(calls,0);
-for(const key of ["TX-1","TX-1#iv","TX-1#iv"])send(key);
-assert.equal(calls,3);
-assert.equal(vm.runInContext("errors + pending",context),0);
-assert.equal(vm.runInContext("data.iv.size",context),1);
-assert.equal(vm.runInContext("data.TX1.size",context),1);
-assert.equal(vm.runInContext("JSON.stringify([...data.iv.values()][0])",context),
-             JSON.stringify({time:Date.UTC(2020,0,3),open:null,volume:0}));
-
-let batch;
-context.storeBatch=(payload,prefix)=>{batch={payload,prefix}};
-vm.runInContext("deliver(storeBatch)",context);
-assert.equal(batch.prefix,"invest-tx-inbox-");
-assert.equal(batch.payload.TX1.length,1);
-assert.equal(batch.payload.iv.length,1);
-vm.runInContext("deliver(()=>{throw Error()})",context);
-assert.equal(vm.runInContext("data.TX1.size",context),1);
-assert.match(vm.runInContext("notice",context),/無法下載/);
+const assert=require("node:assert/strict");
+const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+let listener,receive,scheduled,interrupted=false;
+const files=[],pendingJobs=[],log=[];
+const context=vm.createContext({URL,Blob,console,
+  setTimeout:(fn,ms)=>{if(ms!==30000)scheduled=fn;return 1},clearTimeout(){},
+  indexedDB:{open:()=>({})},navigator:{locks:{request:(_,fn)=>fn()}},
+  chrome:{runtime:{id:"test",getURL:path=>"nodedata:"+path,onMessage:{addListener:fn=>listener=fn},
+    sendMessage:msg=>new Promise(resolve=>{
+      assert.equal(listener(msg,{id:"test",url:"nodedata:devtools.html"},resolve),true);
+    })},devtools:{network:{onRequestFinished:{addListener:f=>receive=f}},panels:{create(){}}},
+    downloads:{download:async opts=>{
+      assert.match(opts.filename,/^invest-tx-inbox-\d{13}\.json$/);
+      files.push(await (await fetch(opts.url)).json());
+      return 1;
+    },search:async()=>[{state:interrupted?"interrupted":"complete"}]}}
+});
 const run=code=>vm.runInContext(code,context);
-const first=run("session");
-run("saved=2;errors=1;pending=1;deliver(storeBatch)");
-assert.equal(run("session"),first);
-run("pending=0;deliver(storeBatch)");
-assert.ok(run("session")>first);
-assert.equal(run("saved+errors+data.TX1.size+data.iv.size"),0);
-assert.equal(batch.payload.TX1.length,1);
-assert.match(run("notice"),/異常 1/);
-const second=run("session");
-send("TX-1");
-assert.equal(run("data.TX1.size"),1);
-run("saved=1;storageFailed=true;deliver(storeBatch)");
-assert.equal(run("session"),second);
-assert.equal(run("data.TX1.size"),1);
-run("storageFailed=false;deliver(storeBatch)");
-assert.ok(run("session")>second);
-assert.equal(batch.payload.iv.length,0);
-assert.equal(run("data.TX1.size"),0);
+for(const name of ["capture","queue","downloads","devtools"])
+  run(fs.readFileSync(path.join(__dirname,"../tx_extension/"+name+".js"),"utf8"));
+Object.assign(context,{saveParts:async parts=>pendingJobs.push(...parts),
+  waiting:async()=>pendingJobs.slice(0,12),countWaiting:async()=>pendingJobs.length,
+  confirmBatch:async parts=>pendingJobs.splice(0,parts.length),record:async line=>log.push(line)});
+const start=Date.UTC(2025,0,6,0,45);
+const bar=i=>({time:start+i*60000,open:1,high:2,low:0,close:1,volume:0,extra:"omit"});
+let calls=0;
+function send(symbol,bars,method="GET",resolution=1,host="tv-signalr.cht.futures-ai.com",status=200){
+  const url="https://"+host+"/history?agent=futuresai&product=web&symbol="+encodeURIComponent(symbol)+"&resolution="+resolution;
+  receive({request:{method,url},response:{status},getContent(callback){calls++;callback(JSON.stringify({bars}))}});
+  return run("chain");
+}
+process.exitCode=1;
+(async()=>{
+  send("TX-1",[],"OPTIONS");
+  send("TX-1#advance_decline",[]);
+  send("TX-1",[],"GET",5);
+  send("TX-1",[],"GET",1,"invalid.example");
+  assert.equal(calls,0);
+  const day=Array.from({length:300},(_,i)=>bar(i));
+  await send("TX-1",day);
+  await send("TX-1",day);
+  assert.equal(run("stats.TX1.count"),300);
+  assert.match(run("gaps()[0]"),/六組附圖/);
+  for(const k of run("keys.slice(1)"))
+    await send("TX-1#"+k,k==="iv"?day.filter((_,i)=>i!==25):day);
+  assert.match(run("gaps()[0]"),/09:10.*波動率/);
+  await send("TX-1#iv",[{...bar(25),volume:null}]);
+  assert.equal(run("gaps().length"),0);
+  await scheduled();
+  assert.equal(files[0].iv.at(-1).volume,null);
+  assert.ok(!("extra" in files[0].TX1[0]));
+  assert.equal(Object.keys(files[0]).length,7);
+  await send("TX-1",[{...bar(25),close:2}]);
+  assert.match(log.at(-1),/衝突/);
+  await send("TX-1",[],"GET",1,undefined,429);
+  assert.match(log.at(-1),/HTTP 429/);
+  assert.ok(!log.join("").includes("https:"));
+  const rows=Array.from({length:62001},(_,i)=>bar(i+300));
+  await send("TX-1",rows.slice(0,29000));
+  await send("TX-1",rows.slice(29000));
+  assert.equal(run("stats.TX1.count"),62301);
+  interrupted=true;
+  await scheduled();
+  assert.equal(pendingJobs.length,32);
+  files.pop();
+  interrupted=false;
+  while(pendingJobs.length)await scheduled();
+  const output=files.slice(1).flatMap(f=>f.TX1);
+  assert.equal(output.length,62001);
+  assert.deepEqual(output.map(x=>x.time),rows.map(x=>x.time));
+  assert.ok(files.every(f=>f.TX1.length<=24000));
+  assert.equal(run("pending"),0);
+  await send("TX-1",[bar(70000)]);
+  interrupted=true;
+  for(let i=0;i<3;i++)await scheduled();
+  assert.equal(run("stopped"),true);
+  assert.equal(pendingJobs.length,1);
+  interrupted=false;
+  await run("flush()");
+  assert.equal(pendingJobs.length,0);
+  assert.equal(listener({type:"txExport",url:"https://invalid.example"},{id:"test"},()=>{}),undefined);
+  process.exitCode=0;
+  console.log("OK: source filters, gap fill, Null, conflict, HTTP, 62001 rows, retry and batch limits");
+})().catch(e=>{console.error(e);process.exitCode=1});
