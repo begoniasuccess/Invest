@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import sqlite3
+from contextlib import contextmanager, nullcontext
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -86,6 +87,7 @@ def cache_files(root):
 def cached(root, expected=None):
     """Index file ranges incrementally. Recheck the bytes of every selected file."""
     root.mkdir(parents=True, exist_ok=True)
+    bounds = (min(expected), max(expected)) if expected else None
     index = sqlite3.connect(root / "ranges.sqlite3", timeout=10)
     try:
         index.execute("""CREATE TABLE IF NOT EXISTS files(
@@ -97,8 +99,8 @@ def cached(root, expected=None):
             entry = index.execute("SELECT signature,sha,lo,hi FROM files WHERE path=?", (key,)).fetchone()
             if entry:
                 wanted = wanted or entry[1]
-                if expected and entry[:2] == (signature, wanted) and (
-                        entry[3] < min(expected) or entry[2] > max(expected)):
+                if bounds and entry[:2] == (signature, wanted) and (
+                        entry[3] < bounds[0] or entry[2] > bounds[1]):
                     continue
             data = path.read_bytes()
             sha = digest(data)
@@ -272,26 +274,38 @@ def verify_day(conn, day, windows, sources, rows):
         return {(t, name): raw for t, name, raw in cur} == sources
 
 
-def process(day, payload=None, fingerprint=None, *, ahead=False):
-    with psycopg.connect(db._get_dsn(), connect_timeout=4,
-                         options="-c default_transaction_read_only=on -c statement_timeout=5000") as calendar:
+@contextmanager
+def batch_connections():
+    # Autocommit outside explicit, per-day transactions. No locks between days.
+    with psycopg.connect(db._get_dsn(), connect_timeout=4, autocommit=True,
+                         options="-c default_transaction_read_only=on -c statement_timeout=5000") as cal, \
+            psycopg.connect(db._get_dsn(), dbname="tx_chips", connect_timeout=4, autocommit=True) as writer:
+        yield cal, writer
+
+
+def process(day, payload=None, fingerprint=None, *, ahead=False, batch=None):
+    with (nullcontext(batch) if batch else batch_connections()) as (calendar, writer):
         days = calendar.execute("SELECT DISTINCT date FROM fm_taiwan_stock_trading_date "
                                 "WHERE date<=%s AND date <> ALL(%s::date[]) ORDER BY date DESC LIMIT 2",
                                 (day, TX_CLOSED)).fetchall()
+        with writer.transaction():
+            return process_day(writer, days, day, payload, fingerprint, ahead)
+
+
+def process_day(conn, days, day, payload, fingerprint, ahead):
     if len(days) != 2 or days[0][0] != day:
         raise ValueError("無法確認交易日")
     previous = days[1][0]
     windows = sessions(day, previous)
-    with psycopg.connect(db._get_dsn(), dbname="tx_chips", connect_timeout=4) as conn:
-        conn.execute("SET LOCAL lock_timeout='3s'")
-        current = conn.execute("SELECT before_or_on FROM tx.cursor_state WHERE period='1m' FOR UPDATE").fetchone()
-        if not current or (day >= current[0] if ahead else current[0] != day):
-            raise ValueError("續傳位置已變更，請更新檢視")
-        result, sources, rows = prepare(windows, payload)
-        result.update(target=day, previous=previous, committed=False)
-        if fingerprint is not None:
-            if result["fingerprint"] != fingerprint or payload is not None:
-                raise ValueError("快取有變動，請重新檢查")
-            commit_cached(conn, day, previous, windows, sources, rows, result["audit"], ahead)
-            result["committed"] = True
+    conn.execute("SET LOCAL lock_timeout='3s'")
+    current = conn.execute("SELECT before_or_on FROM tx.cursor_state WHERE period='1m' FOR UPDATE").fetchone()
+    if not current or (day >= current[0] if ahead else current[0] != day):
+        raise ValueError("續傳位置已變更，請更新檢視")
+    result, sources, rows = prepare(windows, payload)
+    result.update(target=day, previous=previous, committed=False)
+    if fingerprint is not None:
+        if result["fingerprint"] != fingerprint or payload is not None:
+            raise ValueError("快取有變動，請重新檢查")
+        commit_cached(conn, day, previous, windows, sources, rows, result["audit"], ahead)
+        result["committed"] = True
     return result

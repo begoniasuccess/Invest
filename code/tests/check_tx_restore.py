@@ -1,5 +1,6 @@
 """Opt-in PostgreSQL integration test. Only synthetic rows in TEMP tables."""
 from datetime import date
+from unittest.mock import MagicMock, patch
 
 import psycopg
 
@@ -9,6 +10,8 @@ import tx_offline as tx
 class TemporaryCursor(psycopg.Cursor):
     @staticmethod
     def local(query):
+        if query == "SET LOCAL lock_timeout='3s'":
+            return query
         if "tx." not in query:
             raise AssertionError("Expected an isolated table operation")
         return query.replace("tx.", "pg_temp.")
@@ -35,6 +38,23 @@ def check(conn):
                 for _, col, fields in tx.FIELDS.values()} for t in stamps}
     audit = tx.summarize(set(stamps), set(stamps), sources, rows)
     conn.cursor_factory = TemporaryCursor
+
+    calendar = MagicMock()
+    calendar.execute.return_value.fetchall.return_value = [(day,), (prev,)]
+    batch = (calendar, conn)
+    report = dict(fingerprint="synthetic", audit=audit)
+    with conn.transaction(force_rollback=True), patch.object(tx, "prepare", return_value=(report, sources, rows)):
+        conn.execute("UPDATE tx.cursor_state SET before_or_on='2020-01-07'")
+        try:
+            tx.process(day, fingerprint="changed", ahead=True, batch=batch)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Changed fingerprint accepted")
+        assert conn.execute("SELECT count(*) FROM tx.bars").fetchone()[0] == 0
+        assert tx.process(day, fingerprint="synthetic", ahead=True, batch=batch)["committed"]
+        assert conn.execute("SELECT count(*) FROM tx.bars").fetchone()[0] == 1140
+        assert conn.execute("SELECT before_or_on FROM tx.cursor_state").fetchone()[0] == date(2020, 1, 7)
 
     with conn.transaction(force_rollback=True):
         conn.execute("UPDATE tx.cursor_state SET before_or_on='2020-01-07'")

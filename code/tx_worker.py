@@ -305,22 +305,28 @@ def import_ready(q, target, limit, full):
     index = inventory(q, target, covered, full)
     ready = sorted((k for k,v in index["items"].items()
                     if v["state"]=="ready" and k<str(target)), reverse=True)
-    for key in ready[:limit]:
+    if ready:
+        with tx.batch_connections() as batch, connection() as reader:
+            reader.autocommit = True
+            store_ready(q, index, ready[:limit], batch, reader)
+        put(q, "inventory", index)
+    return len(ready)>limit
+
+
+def store_ready(q, index, keys, batch, reader):
+    for key in keys:
         entry = index["items"][key]
         day, prev = date.fromisoformat(key), date.fromisoformat(entry["previous"])
         put(q, "ahead_inflight", [key,str(prev)])
-        tx.process(day, fingerprint=entry["fingerprint"], ahead=True)
-        with connection() as conn:
-            if readback(day, prev, conn) != "ok":
-                raise ValueError("非連續入庫讀回不符")
+        tx.process(day, fingerprint=entry["fingerprint"], ahead=True, batch=batch)
+        if readback(day, prev, reader) != "ok":
+            raise ValueError("非連續入庫讀回不符")
         remember(q, day, "ok")
         put(q, "last_ok", int(time.time()))
         put(q, "ahead_inflight", None)
         q.execute("INSERT INTO events(at,target,status,reason) VALUES(?,?,?,?)",
                   (int(time.time()), key, "ok", "提前入庫，讀回一致"))
         del index["items"][key]
-    put(q, "inventory", index)
-    return len(ready)>limit
 
 
 def run_local(q, full=False):
@@ -470,6 +476,17 @@ def capture_issue(reason):
                   (int(time.time()), get(q, "target"), "capture_issue", reason))
 
 
+def drain():
+    """One local timer activation. Release the worker lock between rounds."""
+    deadline = time.monotonic() + 90
+    for _ in range(10):
+        result = run(tick=True)
+        if result != "pending" or time.monotonic() >= deadline:
+            break
+        time.sleep(0.5)
+    return result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--receive", type=Path)
@@ -482,7 +499,8 @@ if __name__ == "__main__":
     if args.issue:
         capture_issue(args.issue)
         raise SystemExit(0)
-    result = run(args.receive, args.retry, args.full, args.tick)
+    timer = args.tick and not (args.receive or args.retry or args.full or args.claim)
+    result = drain() if timer else run(args.receive, args.retry, args.full, args.tick)
     if args.claim and result == "busy":
         time.sleep(10)
         result = run()

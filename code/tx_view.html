@@ -81,7 +81,7 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <div style="background:#f1f7f6;padding:12px;border-radius:8px">
 <section><h2>手動收件匣</h2><small id="inboxCount"></small></section>
 <code id="inboxPath" style="word-break:break-all"></code>
-<p><small>F12 → Invest TX → 送到自動匯入資料夾。也可放入原版 invest-tx-1m-*.json。每 5 分鐘檢查一次，每輪最多入庫 4 個交易日，按日期往前，缺段保留。</small></p>
+<p><small>F12 → Invest TX → 送到自動匯入資料夾。也可放入原版 invest-tx-1m-*.json。每 5 分鐘檢查一次，每輪最多 4 天。仍有完整快取時自動接續，每次最多 10 輪，滿 90 秒後不再開新輪。</small></p>
 <div id="monthSummary"></div>
 <div id="deliveries"></div>
 </div>
