@@ -3,9 +3,14 @@ from datetime import date, datetime, timedelta, timezone
 
 from common import db
 
-# TAIFEX 115 年開休市表（台期交字第1140003036號）及 7/9、10/22 颱風休市公告。
+# TAIFEX 114 年修正版（台期交字第1140001929號）、115 年開休市表
+# （台期交字第1140003036號）及 2026 年 7/9、10/22 颱風休市公告。
 # Only full closures. Never infer a holiday from a missing stock calendar row.
-TX_CLOSED = sorted({date(2026, m, d) for m, d in (
+CLOSED_2025 = {date(2025, m, d) for m, d in (
+    (1, 1), (2, 28), (4, 3), (4, 4), (5, 1), (5, 30), (9, 29),
+    (10, 6), (10, 10), (10, 24), (12, 25)
+)} | {date(2025, 1, d) for d in range(23, 32)}
+TX_CLOSED = sorted(CLOSED_2025 | {date(2026, m, d) for m, d in (
     (1, 1), (2, 27), (4, 3), (4, 6), (5, 1), (6, 19), (7, 10), (9, 25),
     (9, 28), (10, 9), (10, 23), (10, 26), (12, 25)
 )} | {date(2026, 2, d) for d in range(12, 23)})

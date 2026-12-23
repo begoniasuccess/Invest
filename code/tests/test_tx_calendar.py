@@ -7,6 +7,17 @@ from tx_offline import sessions
 
 
 class CalendarTest(unittest.TestCase):
+    def test_2025_reopening(self):
+        for day, prior in [(203,122), (303,227), (407,402), (502,430), (602,529),
+                           (930,926), (1007,1003), (1013,1009), (1027,1023), (1226,1224)]:
+            with self.subTest(day=day):
+                d, p = (date(2025, *divmod(i, 100)) for i in (day, prior))
+                self.assertEqual(sessions(d, p), [
+                    (f"{p} 15:00", f"{p + timedelta(days=1)} 05:00"),
+                    (f"{d} 08:45", f"{d} 13:45")])
+                with self.assertRaises(ValueError):
+                    sessions(d, p - timedelta(days=1))
+
     def setUp(self):
         self.today = date(2026, 12, 22)
         self.closed = {date(2026, 7, 10), date(2026, 10, 23)}

@@ -26,7 +26,7 @@
 
 - 僅離線計時器 --tick 在 pending 時連續執行，每輪至多 4 天、每次至多 10 輪，90 秒後不再開新輪。共用連線仍須逐日交易提交、獨立讀回。不得連帶觸發網站擷取。
 
-- TX 與 FinMind 共用 common.trading_calendar.TX_CLOSED（2026 年度表及 7/10、10/23 臨時休市）。僅在上游撤回且確認整日休市、無 TAIEX 與 TX 日盤紀錄時自動移除過去日期，保留夜盤。異常查 raw_finmind.calendar_sync_log。未核實的平日缺口或縮短交易不可放寬分鐘門檻。
+- TX 與 FinMind 共用 common.trading_calendar.TX_CLOSED（2025 年度修正版、2026 年度表及 2026/7/10、10/23 臨時休市）。僅在上游撤回且確認整日休市、無 TAIEX 與 TX 日盤紀錄時自動移除過去日期，保留夜盤。異常查 raw_finmind.calendar_sync_log。未核實的平日缺口或縮短交易不可放寬分鐘門檻。
 
 - Chrome Invest TX 僅被動接收正常瀏覽的 TX-1 一分鐘歷史。主圖及主散方向、攻擊力道、掛單能量、選擇權金流、訂單流與波動率來源合計七組。排除漲跌家數、憑證、標頭與 HAR，禁止重放及對外傳送。
 - 本機以專案 .venv 從 code/ 執行 tx_worker.py。預設只查快取與離線入庫。--claim 每台北日最多核發一次網站擷取，僅輸出 capture 才操作。--receive 接受本次明確匯出的 JSON，--full 全查已覆蓋日期，--retry 在排除原因後重試。Windows 工作 Invest-TX-Offline 不開網站。日線待分鐘查驗完成後另行處理。
