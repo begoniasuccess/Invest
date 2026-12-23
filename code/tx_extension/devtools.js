@@ -118,6 +118,7 @@ chrome.devtools.panels.create("Invest TX","","panel.html",view=>{
   let refresh;
   view.onShown.addListener(win=>{
     const el=id=>win.document.getElementById(id);
+    bindRepair(el);
     el("deliver").onclick=flush;
     el("save").onclick=()=>manual(false);
     el("recover").onclick=()=>manual(true);
