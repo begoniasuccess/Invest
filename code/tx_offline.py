@@ -4,7 +4,7 @@ import json
 import math
 import sqlite3
 from contextlib import contextmanager, nullcontext
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 
 from common import db
 from common.trading_calendar import TX_CLOSED
-from tx_quality import FIELDS, audit_day, can_advance, expected_minutes, summarize
+from tx_quality import TAIPEI, FIELDS, audit_day, can_advance, expected_minutes, summarize
 
 ROOT = Path(__file__).resolve().parents[1] / "research/tx_chip_feasibility/cache"
 NAMES = ("TX1", *(k for k in FIELDS if k != "atm"))
@@ -118,8 +118,13 @@ def cached(root, expected=None):
         index.close()
 
 
+def close_limit(now):
+    local = now.astimezone(TAIPEI)
+    return local.date() - timedelta(days=int((local.hour, local.minute) < (13, 45)))
+
+
 def sessions(day, previous):
-    if not (date(2017, 5, 16) <= day <= date(2026, 12, 18) and
+    if not (date(2017, 5, 16) <= day and
             day.weekday() < 5 and day not in TX_CLOSED):
         raise ValueError("休市或非一般全日交易，請核對交易時段")
     prior = day - timedelta(days=1)
@@ -192,8 +197,8 @@ def write_day(conn, day, previous, windows, sources, rows, audit, *, repair=Fals
     with conn.cursor() as cur:
         if ahead:
             cur.execute("SELECT before_or_on FROM tx.cursor_state WHERE period='1m' FOR UPDATE")
-            if repair or day >= cur.fetchone()[0]:
-                raise ValueError("非連續入庫日期須早於續傳位置")
+            if repair or day == cur.fetchone()[0]:
+                raise ValueError("獨立入庫不可越過續傳缺口")
         existing_bars, existing_rows, existing_sources = set(), set(), set()
         if repair:
             cur.execute("SELECT before_or_on FROM tx.cursor_state WHERE period='1m' FOR UPDATE")
@@ -293,13 +298,15 @@ def process(day, payload=None, fingerprint=None, *, ahead=False, batch=None):
 
 
 def process_day(conn, days, day, payload, fingerprint, ahead):
+    if day > close_limit(datetime.now(TAIPEI)):
+        raise ValueError("交易日尚未收盤")
     if len(days) != 2 or days[0][0] != day:
         raise ValueError("無法確認交易日")
     previous = days[1][0]
     windows = sessions(day, previous)
     conn.execute("SET LOCAL lock_timeout='3s'")
     current = conn.execute("SELECT before_or_on FROM tx.cursor_state WHERE period='1m' FOR UPDATE").fetchone()
-    if not current or (day >= current[0] if ahead else current[0] != day):
+    if not current or (day == current[0] if ahead else current[0] != day):
         raise ValueError("續傳位置已變更，請更新檢視")
     result, sources, rows = prepare(windows, payload)
     result.update(target=day, previous=previous, committed=False)

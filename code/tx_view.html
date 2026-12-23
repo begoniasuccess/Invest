@@ -249,6 +249,9 @@ function showWorker(w){
  $('workerStatus').textContent=stale?'等待同步':label(w.status)
  const summary=$('workerSummary'),log=$('workerLog')
  summary.replaceChildren();log.replaceChildren()
+ const live=w.unclosed
+ summary.append(node('small','日曆已收盤至 '+(w.closed_through||'待同步')+'　歷史續傳 '+target+
+   (live?'　'+live.date+' 未收盤 · '+(live.review?'待核對':'七組已快取 '+live.minutes+' 分鐘'):'')),node('br',''))
  summary.append(node('small','最近提交 '+when(w.last_ok)+'　接收匯出檔 '+when(w.received)+'　工作檢查 '+when(w.heartbeat)))
  const p=stale?null:w.preview
  $('guide').disabled=!tracked&&(!target||!p||w.status!=='need_capture')

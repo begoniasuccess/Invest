@@ -13,6 +13,11 @@ import tx_worker as w
 
 
 class WorkerTest(unittest.TestCase):
+    def test_taipei_close(self):
+        before = w.datetime(2026, 12, 23, 13, 44, tzinfo=w.TAIPEI)
+        self.assertEqual(w.tx.close_limit(before), date(2026, 12, 22))
+        self.assertEqual(w.tx.close_limit(before.replace(minute=45)), date(2026, 12, 23))
+
     def test_split_delivery(self):
         folder = w.tx_inbox.FOLDER
         folder.mkdir()

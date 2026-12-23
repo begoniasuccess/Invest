@@ -17,7 +17,17 @@ from tx_quality import TAIPEI
 QUEUE = tx.ROOT / "queue.sqlite3"
 RETRY = (60, 300, 900)
 MAX_BYTES = 32 * 1024 * 1024
-END = date(2026, 12, 18)
+
+
+def latest_closed():
+    with connection(calendar=True) as cal:
+        day = cal.execute("SELECT max(date) FROM fm_taiwan_stock_trading_date "
+                          "WHERE date<=%s AND date <> ALL(%s::date[])",
+                          (tx.close_limit(datetime.now(TAIPEI)), tx.TX_CLOSED)).fetchone()[0]
+    if not day:
+        raise ValueError("本機日曆缺少已收盤交易日")
+    return day
+
 
 
 def open_queue(path=None):
@@ -91,12 +101,15 @@ def exclusive():
 def receive(q, path, *, manual=False):
     if not tx_inbox.NAME.fullmatch(path.name) or path.stat().st_size > MAX_BYTES:
         raise ValueError("匯出檔名或大小異常")
-    until = min(END, date.fromisoformat(get(q, "target", str(END))))
-    end = int(datetime.combine(until, datetime.min.time(), TAIPEI).replace(hour=13, minute=44).timestamp()*1000)
+    # Cache completed minutes independently of the historical cursor.
+    end = int(time.time() // 60)*60000 - 60000
     raw = path.read_bytes()
     if len(raw)>MAX_BYTES:
         raise ValueError("檔案超過上限")
-    payload = tx.clean(json.loads(raw), end)
+    return ingest(q, tx.clean(json.loads(raw), end), manual)
+
+
+def ingest(q, payload, manual=True):
     if not any(payload.values()):
         return "outside"
     # Reject bad bars before they can poison the cache.
@@ -194,19 +207,20 @@ def restore(q, day, previous, reader):
 
 
 def inspect_history(q, conn, target, full=False):
+    end = date.fromisoformat(get(q, "closed_through"))
     # Check the calendar independently of coverage; rotate the expensive checks.
     with connection(calendar=True) as cal:
         month = target.replace(day=1)
         following = (month + timedelta(days=32)).replace(day=1)
         month_days = [r[0] for r in cal.execute(
             "SELECT DISTINCT date FROM fm_taiwan_stock_trading_date WHERE date >= %s AND date < %s "
-            "AND date <= %s AND date <> ALL(%s::date[]) ORDER BY date", (month, following, END, tx.TX_CLOSED))]
+            "AND date <= %s AND date <> ALL(%s::date[]) ORDER BY date", (month, following, end, tx.TX_CLOSED))]
         prior = cal.execute("SELECT max(date) FROM fm_taiwan_stock_trading_date WHERE date<%s "
                             "AND date <> ALL(%s::date[])", (month, tx.TX_CLOSED)).fetchone()[0]
         days = [r[0] for r in cal.execute(
             "SELECT DISTINCT date FROM fm_taiwan_stock_trading_date WHERE date BETWEEN %s AND %s "
-            "AND date <> ALL(%s::date[]) ORDER BY date", (target, END, tx.TX_CLOSED))]
-    if not days or days[0] != target or days[-1] != END:
+            "AND date <> ALL(%s::date[]) ORDER BY date", (target, end, tx.TX_CLOSED))]
+    if not days or days[0] != target or days[-1] != end:
         raise ValueError("本機日曆不完整")
     coverage = dict(conn.execute("SELECT trade_date,rows_n FROM tx.coverage WHERE period='1m'"))
     put(q, "month", dict(name=target.strftime("%Y-%m"), expected=len(month_days), prior=str(prior) if prior else None,
@@ -222,6 +236,8 @@ def inspect_history(q, conn, target, full=False):
         if b in checked or date.fromisoformat(b) in coverage:
             pending.append((checked.get(b, 0), date.fromisoformat(b), date.fromisoformat(a)))
     for prev, day in zip(days, days[1:]):
+        if day not in coverage and str(day) not in checked:
+            continue
         if coverage.get(day) != 1140:
             remember(q, day, "missing_day" if day not in coverage else "check_session")
         pending.append((checked.get(str(day), 0), day, prev))
@@ -250,7 +266,18 @@ def inventory(q, target, covered, full=False):
     with connection(calendar=True) as cal:
         days = [r[0] for r in cal.execute(
             "SELECT DISTINCT date FROM fm_taiwan_stock_trading_date WHERE date >= '2017-05-15' "
-            "AND date<=%s AND date <> ALL(%s::date[]) ORDER BY date", (END, tx.TX_CLOSED))]
+            "AND date<=%s AND date <> ALL(%s::date[]) ORDER BY date", (date.fromisoformat(get(q, "closed_through")), tx.TX_CLOSED))]
+        upcoming = cal.execute("SELECT min(date) FROM fm_taiwan_stock_trading_date "
+                               "WHERE date>%s AND date <> ALL(%s::date[])", (days[-1], tx.TX_CLOSED)).fetchone()[0]
+    preview = None
+    if upcoming:
+        try:
+            report, sources, _ = tx.prepare(tx.sessions(upcoming, days[-1]))
+            if sources:
+                preview = dict(date=str(upcoming), minutes=report["night"] + report["day"])
+        except ValueError:
+            preview = dict(date=str(upcoming), review=True)
+    put(q, "unclosed", preview)
     files = []
     # prepare(target) has already refreshed the file index under the worker lock.
     with closing(sqlite3.connect(tx.ROOT / "ranges.sqlite3")) as idx:
@@ -305,7 +332,7 @@ def import_ready(q, target, limit, full):
         put(q, "ahead_inflight", None)
     index = inventory(q, target, covered, full)
     ready = sorted((k for k,v in index["items"].items()
-                    if v["state"]=="ready" and k<str(target)), reverse=True)
+                    if v["state"]=="ready" and k!=str(target)), reverse=True)
     if ready:
         with tx.batch_connections() as batch, connection() as reader:
             reader.autocommit = True
@@ -331,9 +358,11 @@ def store_ready(q, index, keys, batch, reader):
 
 
 def run_local(q, full=False):
+    end = latest_closed()
+    put(q, "closed_through", str(end))
     with connection() as conn:
         target, latest = conn.execute("SELECT before_or_on,newest FROM tx.progress WHERE period='1m'").fetchone()
-        if not target or latest != END:
+        if not target or not latest or latest > end:
             raise ValueError("歷史邊界待核對")
         inflight = get(q, "inflight")
         if inflight and date.fromisoformat(inflight) != target:
@@ -400,7 +429,7 @@ def run(path=None, force=False, full=False, tick=False):
             state = get(q, "status")
             if state in ("need_capture", "pending"):
                 try:
-                    more = tx_cleanup.prune(q, connection, int(time.time()), MAX_BYTES, end=END,
+                    more = tx_cleanup.prune(q, connection, int(time.time()), MAX_BYTES, end=date.fromisoformat(get(q, "closed_through")),
                                             revisit=state != "pending")
                     put(q, "cleanup_pending", more)
                     put(q, "cleanup_error", "")
