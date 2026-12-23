@@ -182,12 +182,16 @@ def prepare(windows, payload=None, root=ROOT):
                 ready=can_advance(audit), fingerprint=fingerprint), sources, normalized
 
 
-def write_day(conn, day, previous, windows, sources, rows, audit, *, repair=False):
+def write_day(conn, day, previous, windows, sources, rows, audit, *, repair=False, ahead=False):
     night = expected_minutes(windows[:1])
     stamps = sorted(expected_minutes(windows))
     if not can_advance(audit) or set(rows) != set(stamps):
         raise ValueError("資料尚未齊全")
     with conn.cursor() as cur:
+        if ahead:
+            cur.execute("SELECT before_or_on FROM tx.cursor_state WHERE period='1m' FOR UPDATE")
+            if repair or day >= cur.fetchone()[0]:
+                raise ValueError("非連續入庫日期須早於續傳位置")
         existing_bars, existing_rows, existing_sources = set(), set(), set()
         if repair:
             cur.execute("SELECT before_or_on FROM tx.cursor_state WHERE period='1m' FOR UPDATE")
@@ -221,13 +225,29 @@ def write_day(conn, day, previous, windows, sources, rows, audit, *, repair=Fals
                     (day, len(stamps)))
         if audit_day(conn, day, windows) != audit or not verify_day(conn, day, windows, sources, rows):
             raise ValueError("資料庫與預檢不符")
-        if not repair:
+        if not repair and not ahead:
             cur.execute("UPDATE tx.cursor_state SET before_or_on=%s,updated_at=now(),note='offline verified' "
                         "WHERE period='1m' AND before_or_on=%s", (previous, day))
             if cur.rowcount != 1:
                 raise ValueError("續傳位置已變更")
         cur.execute("INSERT INTO tx.batch_log(period,target,status,note) VALUES('1m',%s,'ok',%s)",
-                    (day, "offline repaired" if repair else "offline verified"))
+                    (day, "offline repaired" if repair else "offline cached" if ahead else "offline verified"))
+
+
+def commit_cached(conn, day, previous, windows, sources, rows, audit, ahead):
+    existing = conn.execute("SELECT rows_n,minute_audit FROM tx.coverage "
+                            "WHERE period='1m' AND trade_date=%s", (day,)).fetchone()
+    if existing is None:
+        write_day(conn, day, previous, windows, sources, rows, audit, ahead=ahead)
+        return
+    if (not can_advance(audit) or existing != (1140, audit)
+            or not verify_day(conn, day, windows, sources, rows)):
+        raise ValueError("已入庫日期與快取不一致，保留續傳位置")
+    if not ahead:
+        changed = conn.execute("UPDATE tx.cursor_state SET before_or_on=%s,updated_at=now(),note='verified skip' "
+                               "WHERE period='1m' AND before_or_on=%s", (previous, day))
+        if changed.rowcount != 1:
+            raise ValueError("續傳位置已變更")
 
 
 def verify_day(conn, day, windows, sources, rows):
@@ -252,7 +272,7 @@ def verify_day(conn, day, windows, sources, rows):
         return {(t, name): raw for t, name, raw in cur} == sources
 
 
-def process(day, payload=None, fingerprint=None):
+def process(day, payload=None, fingerprint=None, *, ahead=False):
     with psycopg.connect(db._get_dsn(), connect_timeout=4,
                          options="-c default_transaction_read_only=on -c statement_timeout=5000") as calendar:
         days = calendar.execute("SELECT DISTINCT date FROM fm_taiwan_stock_trading_date "
@@ -265,13 +285,13 @@ def process(day, payload=None, fingerprint=None):
     with psycopg.connect(db._get_dsn(), dbname="tx_chips", connect_timeout=4) as conn:
         conn.execute("SET LOCAL lock_timeout='3s'")
         current = conn.execute("SELECT before_or_on FROM tx.cursor_state WHERE period='1m' FOR UPDATE").fetchone()
-        if not current or current[0] != day:
+        if not current or (day >= current[0] if ahead else current[0] != day):
             raise ValueError("續傳位置已變更，請更新檢視")
         result, sources, rows = prepare(windows, payload)
         result.update(target=day, previous=previous, committed=False)
         if fingerprint is not None:
             if result["fingerprint"] != fingerprint or payload is not None:
                 raise ValueError("快取有變動，請重新檢查")
-            write_day(conn, day, previous, windows, sources, rows, result["audit"])
+            commit_cached(conn, day, previous, windows, sources, rows, result["audit"], ahead)
             result["committed"] = True
     return result

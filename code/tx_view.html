@@ -30,6 +30,15 @@ button:disabled{opacity:.4;cursor:default}
 #plot{position:relative}#tip{position:absolute;pointer-events:none;white-space:pre-line;line-height:1.7;top:8px;background:#112f42f5;color:white;border-radius:8px;padding:10px;font-size:12px;max-width:96%;overflow-wrap:anywhere}
 footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-collapse:collapse;font-size:13px;width:100%}td,th{padding:6px;text-align:right;border-bottom:1px solid #e4eaef}tr:hover{background:#edf8f6}
 @media(max-width:900px){main{display:flex;flex-direction:column}aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:8px}aside>div{margin:0}article{padding:9px}#tip{font-size:11px}}
+#downloadGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;margin:10px 0}
+#downloadGrid button{padding:5px 0;border:1px solid transparent;font-variant-numeric:tabular-nums}
+#downloadGrid small{display:block;color:inherit;font-size:11px}
+#downloadGrid button[aria-pressed=true]{outline:2px solid #193d58}
+.stored{background:#d8f2e8;color:#085642}.ready{background:#daebff;color:#184c8f}
+.partial{background:#ffedc6;color:#824800}.absent{background:#ffe6e3;color:#952b29}
+.closed{background:#f1f4f7;color:#566575}.review{background:#ede3ff;color:#563493}
+#downloadInfo{overflow-wrap:anywhere;line-height:1.65}
+#gapList{max-width:100%;min-width:0}
 </style>
 <header><div class="flex"><b>TX-1</b><strong>台指期歷史資料檢閱</strong></div><div class="flex"><small id="sync">正在讀取本機資料庫</small><button id="refresh">更新檢視</button></div></header>
 <div id="error" role="alert"></div>
@@ -47,6 +56,14 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <div id="issues" class="flex"></div></div>
 </aside>
 <div style="min-width:0">
+<article>
+<section class="flex"><h2>下載進度日曆</h2><select id="downloadMonth" aria-label="選取月份"></select></section>
+<p id="downloadStats"></p>
+<div id="downloadGrid"></div>
+<section class="flex"><label for="gapList">待補清單</label><select id="gapList"></select></section>
+<div id="downloadInfo" role="status"></div>
+<small>台北交易日 · 點日期查看缺段。游標停在最近的缺口，較早的完整日期可先入庫。灰色依本機日曆，紫色需核對。</small>
+</article>
 <article>
 <section><h2>離線工作佇列</h2><span id="workerStatus" class="tag"></span></section>
 <div id="workerSummary"></div>
@@ -135,7 +152,61 @@ function dayAudit(a){
   }
  }
 }
-let target,preview
+let target,preview,calendarDay
+function downloadCalendar(w){
+ const {days=[],items={}}=w.inventory||{}
+ const labels={stored:'已入庫',ready:'待入庫',partial:'缺段',absent:'未下載',closed:'休市',review:'待核對'}
+ const stored=new Map(dates.map(d=>[d.trade_date,d]))
+ const known=new Set([...days,...stored.keys()])
+ const flagged=new Set((w.issues||[]).map(i=>i.day))
+ const state=d=>flagged.has(d)?'review':stored.has(d)?'stored':items[d]?.state||
+   (known.has(d)?'absent':!days.length||d<days[0]||d>days.at(-1)?null:'closed')
+ const ordered=[...known].sort().reverse()
+ if(!ordered.length)return
+ const selector=$('downloadMonth'),list=$('gapList'),grid=$('downloadGrid'),info=$('downloadInfo')
+ const months=[...new Set(ordered.map(d=>d.slice(0,7)))]
+ const need=ordered.filter(d=>['partial','review','absent'].includes(state(d)))
+ const counts={}
+ for(const d of ordered)counts[state(d)]=(counts[state(d)]||0)+1
+ $('downloadStats').textContent=days.length?['stored','ready','partial','absent','review'].map(k=>labels[k]+' '+(counts[k]||0)).join(' · '):'等待排程建立快取索引'
+ selector.replaceChildren(...months.map(m=>new Option(m,m)))
+ list.replaceChildren(new Option('選擇待補交易日',''),...need.map(d=>new Option(d+' · '+labels[state(d)],d)))
+ function render(d){
+  calendarDay=d
+  const m=d.slice(0,7),start=new Date(m+'-01T00:00:00Z')
+  selector.value=m;list.value=need.includes(d)?d:''
+  grid.replaceChildren(...[...'一二三四五六日'].map(t=>node('small',t)))
+  for(let i=0;i<(start.getUTCDay()+6)%7;i++)grid.append(node('span',''))
+  for(let n=1;n<=new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,0)).getUTCDate();n++){
+   const key=m+'-'+String(n).padStart(2,'0'),kind=state(key)
+   if(!kind){grid.append(node('span',''));continue}
+   const b=node('button',String(n),kind)
+   b.append(node('small',labels[kind]));b.setAttribute('aria-pressed',String(key===d))
+   b.onclick=()=>render(key);grid.append(b)
+  }
+  const r=items[d],saved=stored.get(d)
+  info.replaceChildren(node('b',d+' · '+labels[state(d)]+(d===target?' · 續傳位置':'')))
+  if(saved){
+   info.append(node('div',fmt(saved.rows_n)+' 筆 · 原始 Null '+(saved.audit?.nulls?.minutes??'未知')+' 分鐘'))
+   const open=node('button','檢視當日圖表')
+   open.onclick=()=>{$('day').value=d;loadDay();$('day').scrollIntoView({block:'center'})}
+   info.append(open)
+  }else if(r?.gaps){
+   info.append(node('div','七組齊全 · 夜盤 '+r.night+'/840 · 日盤 '+r.day+'/300'))
+   const names={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opmf_acc:'選擇權金流',opof:'訂單流',iv:'隱含波動率及價平時間價值'}
+   const groups=new Map()
+   for(const [key,g] of Object.entries(r.gaps))if(g.count){
+    const text='缺 '+g.count+' 分鐘 · '+g.ranges.map(([a,b])=>clock(a)+' ～ '+clock(b)).join('、')
+    groups.set(text,[...(groups.get(text)||[]),names[key]||key])
+   }
+   for(const [txt,keys] of groups)info.append(node('div',keys.join('、')+' '+txt))
+   if(!groups.size&&!r.ready)info.append(node('div','請核對必要欄位及原始數值'))
+  }else if(state(d)==='review')info.append(node('div','交易時段或資料一致性待核對'))
+ }
+ selector.onchange=()=>render(ordered.find(d=>d.startsWith(selector.value)))
+ list.onchange=()=>{if(list.value)render(list.value)}
+ render(calendarDay&&state(calendarDay)?calendarDay:known.has(target)?target:ordered[0])
+}
 let tracked=null
 function manualStatus(day,current,p,covered,status){
  if(!day)return '等待本機進度'
@@ -248,6 +319,7 @@ async function refresh(){
  if(target!==m.before_or_on)invalidate()
  target=m.before_or_on
  showWorker(d.worker||{})
+ downloadCalendar(d.worker||{})
  const cal=d.calendar_sync
  $('calendarSync').textContent=cal?'交易日曆檢查 '+clock(cal[0])+
    (cal[2]?' · '+cal[2]:'')+(cal[1].length?' · 待核對 '+cal[1].join('、'):'')+

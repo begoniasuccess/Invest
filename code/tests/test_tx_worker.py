@@ -43,6 +43,25 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(sorted(p.read_text() for p, _, _ in w.tx_inbox.candidates(q, folder)),
                              ["batch", "original"])
 
+    def test_sparse_import_resumes_and_respects_limit(self):
+        days = [date(2026, 7, d) for d in (20, 21, 22, 23, 24, 27)]
+        items = {str(d): dict(previous=str(p), state="ready", fingerprint="ok")
+                 for p, d in zip(days, days[1:])}
+        with closing(w.open_queue()) as q, patch.object(w, "connection") as connect, \
+                patch.object(w, "inventory", return_value=dict(items=items)), \
+                patch.object(w.tx, "process") as process, patch.object(w, "readback", return_value="ok") as read:
+            connect.return_value.__enter__.return_value.execute.return_value = [(days[0],)]
+            w.put(q, "ahead_inflight", [str(days[0]), "2026-07-17"])
+            w.put(q, "target", str(days[-1]))
+            self.assertTrue(w.import_ready(q, days[-1], 3, False))
+            self.assertEqual(read.call_count, 4)
+            self.assertEqual([call.args[0] for call in process.call_args_list], days[4:1:-1])
+            self.assertTrue(all(call.kwargs["ahead"] for call in process.call_args_list))
+            self.assertFalse(w.import_ready(q, days[-1], 4, False))
+            self.assertEqual(list(items), [str(days[-1])])
+            self.assertEqual(w.get(q, "target"), str(days[-1]))
+            self.assertIsNone(w.get(q, "ahead_inflight"))
+
     def test_receive_without_db_and_duplicate(self):
         path = w.QUEUE.parent / "invest-tx-1m-1700000000000.json"
         payload = {name: [] for name in w.tx.NAMES}

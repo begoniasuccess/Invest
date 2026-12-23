@@ -212,6 +212,14 @@ def inspect_history(q, conn, target, full=False):
                          days=[str(d) for d in month_days]))
     checked = {r[0]: r[1] for r in q.execute("SELECT day,checked FROM checks")}
     pending = []
+    # Sparse coverage before the cursor is valid. Check only previously imported
+    # dates there, never treat intermediate undownloaded days as lost DB rows.
+    indexed = get(q, "inventory", {}).get("days", [])
+    for a, b in zip(indexed, indexed[1:]):
+        if b >= str(target):
+            break
+        if b in checked or date.fromisoformat(b) in coverage:
+            pending.append((checked.get(b, 0), date.fromisoformat(b), date.fromisoformat(a)))
     for prev, day in zip(days, days[1:]):
         if coverage.get(day) != 1140:
             remember(q, day, "missing_day" if day not in coverage else "check_session")
@@ -220,13 +228,13 @@ def inspect_history(q, conn, target, full=False):
     for _, day, prev in sorted(pending)[:None if full else 1]:
         try:
             result = readback(day, prev, conn)
-            if result in ("coverage_gap", "db_mismatch") and repaired < 1:
+            if day > target and result in ("coverage_gap", "db_mismatch") and repaired < 1:
                 repaired += 1
                 result = restore(q, day, prev, conn)
             remember(q, day, result)
         except (ValueError, psycopg.IntegrityError):
             remember(q, day, "review")
-    put(q, "calendar_days", len(days)-1)
+    put(q, "calendar_days", len(pending))
 
 
 def retry(q, reason, now):
@@ -234,6 +242,85 @@ def retry(q, reason, now):
     put(q, "attempt", n+1)
     put(q, "retry", now+RETRY[n] if n < len(RETRY) else None)
     event(q, "retry" if n < len(RETRY) else "blocked", reason)
+
+
+def inventory(q, target, covered, full=False):
+    """Index only local cache spans. Reuse unchanged days between timer runs."""
+    with connection(calendar=True) as cal:
+        days = [r[0] for r in cal.execute(
+            "SELECT DISTINCT date FROM fm_taiwan_stock_trading_date WHERE date >= '2017-05-15' "
+            "AND date<=%s AND date <> ALL(%s::date[]) ORDER BY date", (END, tx.TX_CLOSED))]
+    files = []
+    # prepare(target) has already refreshed the file index under the worker lock.
+    with closing(sqlite3.connect(tx.ROOT / "ranges.sqlite3")) as idx:
+        indexed = dict((p,(sha,lo,hi)) for p,sha,lo,hi in idx.execute("SELECT path,sha,lo,hi FROM files"))
+    for path, _, _ in tx.cache_files(tx.ROOT):
+        files.append(indexed[str(path.relative_to(tx.ROOT.parent))])
+    first = min((datetime.fromtimestamp(lo/1000, TAIPEI).date() for _,lo,_ in files if lo),
+                default=target)
+    first = min(first, target, min(covered,default=target))
+    old = {} if full else get(q, "inventory", {}).get("items", {})
+    items = {}
+    for prev, day in zip(days,days[1:]):
+        if day < first or day in covered:
+            continue
+        key = str(day)
+        try:
+            windows = tx.sessions(day, prev)
+        except ValueError:
+            items[key] = dict(state="review", previous=str(prev))
+            continue
+        stamps = tx.expected_minutes(windows)
+        lo, hi = min(stamps), max(stamps)
+        hashes = sorted(h for h,a,b in files if a<=hi and b>=lo)
+        if not hashes:
+            continue
+        sig = tx.digest(json.dumps([windows,hashes]).encode())
+        if old.get(key,{}).get("sig")==sig:
+            items[key] = old[key]
+            continue
+        try:
+            report, sources, _ = tx.prepare(windows)
+        except ValueError:
+            items[key] = dict(state="review", previous=str(prev))
+            continue
+        if sources:
+            items[key] = dict(state="ready" if report["ready"] else "partial", sig=sig,
+                              previous=str(prev), **report)
+    result = dict(days=[str(d) for d in days if d>=first], items=items)
+    put(q, "inventory", result)
+    return result
+
+
+def import_ready(q, target, limit, full):
+    with connection() as conn:
+        covered = {r[0] for r in conn.execute("SELECT trade_date FROM tx.coverage WHERE period='1m'")}
+        pending = get(q, "ahead_inflight")
+        if pending and date.fromisoformat(pending[0]) in covered:
+            day, prev = map(date.fromisoformat, pending)
+            if readback(day, prev, conn) != "ok":
+                raise ValueError("非連續入庫中斷後讀回不符")
+            remember(q, day, "ok")
+        put(q, "ahead_inflight", None)
+    index = inventory(q, target, covered, full)
+    ready = sorted((k for k,v in index["items"].items()
+                    if v["state"]=="ready" and k<str(target)), reverse=True)
+    for key in ready[:limit]:
+        entry = index["items"][key]
+        day, prev = date.fromisoformat(key), date.fromisoformat(entry["previous"])
+        put(q, "ahead_inflight", [key,str(prev)])
+        tx.process(day, fingerprint=entry["fingerprint"], ahead=True)
+        with connection() as conn:
+            if readback(day, prev, conn) != "ok":
+                raise ValueError("非連續入庫讀回不符")
+        remember(q, day, "ok")
+        put(q, "last_ok", int(time.time()))
+        put(q, "ahead_inflight", None)
+        q.execute("INSERT INTO events(at,target,status,reason) VALUES(?,?,?,?)",
+                  (int(time.time()), key, "ok", "提前入庫，讀回一致"))
+        del index["items"][key]
+    put(q, "inventory", index)
+    return len(ready)>limit
 
 
 def run_local(q, full=False):
@@ -248,13 +335,14 @@ def run_local(q, full=False):
         last = conn.execute("SELECT extract(epoch FROM max(started_at))::bigint FROM tx.batch_log "
                             "WHERE period='1m' AND status='ok'").fetchone()[0]
         put(q, "last_ok", last)
-    for _ in range(4):
+    for step in range(4):
         put(q, "target", str(target))
         put(q, "preview", None)
         report = tx.process(target)
         put(q, "preview", {k:report[k] for k in ("night", "day", "audit", "gaps")})
         if not report["ready"]:
-            event(q, "need_capture" if report["audit"]["missing"]["minutes"]
+            more = import_ready(q, target, 4-step, full)
+            event(q, "pending" if more else "need_capture" if report["audit"]["missing"]["minutes"]
                   or report["audit"]["source"]["minutes"] else "blocked")
             break
         put(q, "inflight", str(target))

@@ -36,6 +36,16 @@ def check(conn):
     audit = tx.summarize(set(stamps), set(stamps), sources, rows)
     conn.cursor_factory = TemporaryCursor
 
+    with conn.transaction(force_rollback=True):
+        conn.execute("UPDATE tx.cursor_state SET before_or_on='2020-01-07'")
+        for _ in range(2):
+            tx.commit_cached(conn, day, prev, windows, sources, rows, audit, True)
+        assert conn.execute("SELECT before_or_on FROM tx.cursor_state").fetchone()[0] == date(2020,1,7)
+        conn.execute("UPDATE tx.cursor_state SET before_or_on=%s", (day,))
+        tx.commit_cached(conn, day, prev, windows, sources, rows, audit, False)
+        assert conn.execute("SELECT before_or_on FROM tx.cursor_state").fetchone()[0] == prev
+        assert conn.execute("SELECT count(*) FROM tx.bars").fetchone()[0] == 1140
+
     def apply():
         tx.write_day(conn, day, prev, windows, sources, rows, audit, repair=True)
 
