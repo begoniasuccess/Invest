@@ -17,7 +17,7 @@ const required=[columns,["low","high","open"],["close","volume"],["open","low","
                 ["open","high","low","close"],["low"],["volume","open"]];
 const labels=["主圖","主散方向","攻擊力道","掛單能量","選擇權金流","訂單流","波動率及價平"];
 const keys=[...series];
-function collect(target,text,key,warn){
+function collect(target,text,key,warn,onConflict=()=>{}){
   const rows=JSON.parse(text).bars;
   if(!Array.isArray(rows)||!rows.length)throw Error("沒有分鐘資料");
   const staged=new Map();
@@ -40,7 +40,10 @@ function collect(target,text,key,warn){
       if(key==="TX1"&&(fields.some(k=>item[k]===null)||item.volume<0||
           item.low>Math.min(item.open,item.close)||item.high<Math.max(item.open,item.close)))reason="主圖價格或成交量異常";
       const old=staged.get(t)||target.get(t);
-      if(old&&JSON.stringify(old)!==JSON.stringify(item))reason="重複分鐘數值衝突";
+      if(!reason&&old&&JSON.stringify(old)!==JSON.stringify(item)){
+        onConflict(old,item);
+        reason="重複分鐘數值衝突，另送隔離";
+      }
       if(!reason&&!old)staged.set(t,item);
       if(reason)reason+=" "+localTime(t);
     }

@@ -42,7 +42,8 @@ def candidates(q, folder):
         return
     if folder.resolve() != folder.absolute():
         raise ValueError("收件匣路徑不可為連結")
-    known = dict(q.execute("SELECT name,signature FROM deliveries"))
+    known = dict(q.execute("""SELECT name,signature FROM deliveries
+                           WHERE NOT (status='rejected' AND reason IN ('快取數值衝突','同一分鐘數值衝突','K 線欄位缺漏或高低價異常'))"""))
     for path in sorted(folder.glob("invest-tx-1m-*.json")):
         if not NAME.fullmatch(path.name):
             continue

@@ -1,5 +1,8 @@
 """Loopback viewer and explicit two-stage TX import."""
 import json
+import hashlib
+import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -44,6 +47,28 @@ def connect():
 @app.get("/")
 def index():
     return FileResponse(Path(__file__).with_suffix(".html"))
+
+
+def extension_origin():
+    # Chrome computes the unpacked extension ID from its canonical Windows path.
+    directory = str(Path(__file__).resolve().parent / "tx_extension")
+    digest = hashlib.sha256(directory.encode("utf-16-le")).hexdigest()[:32]
+    return "chrome-extension://" + digest.translate(str.maketrans("0123456789abcdef","abcdefghijklmnop"))
+
+
+@app.get("/repair-gaps")
+def repair_gaps(request: Request):
+    origin = extension_origin()
+    if request.client is None or request.client.host not in ("127.0.0.1", "::1") or request.headers.get("origin") != origin:
+        raise HTTPException(status_code=403)
+    with closing(sqlite3.connect(tx_worker.QUEUE.as_uri()+"?mode=ro", uri=True, timeout=2)) as queue:
+        inventory = tx_worker.get(queue, "inventory", {})
+    missing = {k: [] for k in tx_worker.tx.NAMES}
+    for item in inventory.get("items", {}).values():
+        if item.get("state") == "partial":
+            for key, group in item["gaps"].items():
+                missing[key].extend(group["ranges"])
+    return JSONResponse(missing, headers={"Access-Control-Allow-Origin": origin, "Vary": "Origin"})
 
 
 @app.get("/progress")

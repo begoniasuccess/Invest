@@ -123,7 +123,7 @@ def prune(q, connect, now, limit, *, end=None, revisit=True):
     eligible = {name: sig for name, sig in q.execute("""
         SELECT d.name,d.signature FROM deliveries d LEFT JOIN cleanup c
         ON d.name=c.name AND d.signature=c.signature
-        WHERE d.status IN ('cached','duplicate','outside')
+        WHERE d.status IN ('cached','duplicate','outside','isolated')
           AND (c.checked IS NULL OR c.result='retained' OR (c.result='partial' AND c.checked<?)
                OR (c.result='error' AND c.checked<=?))
         ORDER BY c.checked NULLS FIRST,d.at,d.name""", (last_import, now-DAY))}

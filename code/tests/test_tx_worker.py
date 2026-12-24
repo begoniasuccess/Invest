@@ -196,8 +196,51 @@ class WorkerTest(unittest.TestCase):
             path.write_text(json.dumps(payload))
             os.utime(path, (2, 2))
             w.scan(q, folder)
-            self.assertEqual(w.status()["deliveries"][0]["status"], "rejected")
+            self.assertEqual(w.status()["deliveries"][0]["status"], "isolated")
             self.assertEqual(len(list((w.tx.ROOT / "offline").glob("*.json"))), 1)
+
+    def test_conflict_trading_days(self):
+        from datetime import datetime
+        with closing(w.open_queue()) as q:
+            for i, stamp in enumerate(["2026-12-18 13:44", "2026-12-18 15:00",
+                                       "2026-12-19 04:59", "2026-12-19 05:00"]):
+                t = int(datetime.fromisoformat(stamp).replace(tzinfo=w.TAIPEI).timestamp()*1000)
+                q.execute("INSERT INTO quarantine VALUES(?,?,?,?,?,?,?)",(str(i),"iv",t,"","{}","{}",0))
+            self.assertEqual(w.conflict_days(q,[date(2026,12,18),date(2026,12,21)]),
+                             {"2026-12-18":1, "2026-12-21":2})
+
+    def test_quarantine_and_fill(self):
+        t = 1700000040000
+        payload = {n: [dict(time=t, open=2, high=3, low=1, close=1, volume=0)] for n in w.tx.NAMES}
+        first = {**payload, "iv": []}
+        mixed = {**payload, "TX1": [dict(payload["TX1"][0], close=3)]}
+        mixed["iv"] = [dict(payload["iv"][0], open=None)]
+        with closing(w.open_queue()) as q:
+            self.assertEqual(w.ingest(q, first), "cached")
+            self.assertEqual(w.ingest(q, mixed), "isolated")
+            stats = w.tx_intake.summary(q)
+            self.assertEqual((stats["added"], stats["filled"], stats["duplicates"], stats["conflicts"]), (7,1,5,1))
+            self.assertEqual(w.ingest(q, mixed), "isolated")
+            self.assertEqual(w.tx_intake.summary(q)["isolated_total"], 1)
+            values = {n: row for n,rows in w.tx.cached(w.tx.ROOT) for row in rows}
+            self.assertEqual(values["TX1"]["close"],1)
+            self.assertIsNone(values["iv"]["open"])
+
+    def test_conflict_inside_file(self):
+        t = 1700000040000
+        folder = w.tx_inbox.FOLDER
+        folder.mkdir()
+        path = folder / f"invest-tx-1m-{t}.json"
+        raw = {n: [] for n in w.tx.NAMES}
+        raw["opof"] = [dict(time=t, low=1),dict(time=t, low=2),dict(time=t+60000,low=3)]
+        path.write_text(json.dumps(raw))
+        os.utime(path,(1,1))
+        with closing(w.open_queue()) as q:
+            w.scan(q,folder)
+            w.scan(q,folder)
+            stats = w.tx_intake.summary(q)
+            self.assertEqual((stats["files"],stats["isolated_total"],stats["added"]),(1,1,1))
+            self.assertEqual([r["low"] for k,g in w.tx.cached(w.tx.ROOT) for r in g],[3])
 
     def test_bad_file_does_not_stop_next(self):
         folder = w.tx_inbox.FOLDER

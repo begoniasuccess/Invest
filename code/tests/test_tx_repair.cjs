@@ -43,4 +43,32 @@ refs.iv.delete(start);
 assert.equal(check(samples,refs,10).payload,null);
 samples[0].values[0].pop();
 assert.throws(()=>check(samples,refs,10),/欄位/);
-console.log("TX repair checks OK");
+// Automatic recovery only queues verified, previously missing raw rows once.
+Object.assign(ctx,{setTimeout:()=>0,clearTimeout(){},saved:[],start});
+vm.runInContext(`
+  const recent=Object.fromEntries(keys.map(k=>[k,new Map()]));
+  let queued=0;
+  function schedule(){}
+  async function saveParts(parts){saved.push(...parts)}
+`,ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,"../tx_extension/auto.js"),"utf8"),ctx);
+vm.runInContext(`
+  autoRanges=gapIndex(Object.fromEntries(keys.map(k=>[k,k==="iv"?[[start+60000,start+60000]]:[]])));
+`,ctx);
+(async()=>{
+  const group=samples.slice(1,4);
+  const row=refs.iv.get(start+60000);
+  refs.iv.delete(start+60000);
+  await ctx.submitVerified(group,refs);
+  refs.iv.set(start+60000,{...row,open:-1,high:-1,low:-1,close:-1,volume:-1});
+  await ctx.submitVerified(group,refs);
+  assert.equal(ctx.saved.length,0);
+  refs.iv.set(start+60000,row);
+  await ctx.submitVerified(group,refs);
+  await ctx.submitVerified(group,refs);
+  assert.equal(ctx.saved.length,1);
+  assert.equal(ctx.saved[0].rows.length,1);
+  assert.equal(ctx.saved[0].rows[0],row);
+  assert.equal(ctx.saved[0].repair,true);
+  console.log("TX repair and automatic verification checks OK");
+})().catch(e=>{console.error(e);process.exitCode=1});

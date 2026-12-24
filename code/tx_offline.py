@@ -24,7 +24,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def clean(payload, end):
+def clean(payload, end, *, conflicts=None):
     if not isinstance(payload, dict) or set(payload) != set(NAMES):
         raise ValueError("請使用 Invest TX 匯出的七組資料")
     result = {}
@@ -45,7 +45,10 @@ def clean(payload, end):
                 if n is not None and (type(n) not in (int, float) or abs(n) > 1e15 or not math.isfinite(n)):
                     raise ValueError("數值欄位錯誤")
             if t in bucket and bucket[t] != row:
-                raise ValueError("同一分鐘數值衝突")
+                if conflicts is None:
+                    raise ValueError("同一分鐘數值衝突")
+                conflicts[name,t] = (bucket[t],row,"檔內衝突")
+                continue
             bucket[t] = row
         result[name] = list(bucket.values())
     return result

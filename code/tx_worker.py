@@ -12,6 +12,7 @@ import psycopg
 import tx_offline as tx
 import tx_inbox
 import tx_cleanup
+import tx_intake
 from tx_quality import TAIPEI
 
 QUEUE = tx.ROOT / "queue.sqlite3"
@@ -41,6 +42,13 @@ def open_queue(path=None):
             id INTEGER PRIMARY KEY, at INTEGER, target TEXT, status TEXT, reason TEXT);
         CREATE TABLE IF NOT EXISTS checks(day TEXT PRIMARY KEY, checked INTEGER, status TEXT);
         CREATE TABLE IF NOT EXISTS inbox(sha TEXT PRIMARY KEY, arrived INTEGER, done INTEGER);
+        CREATE TABLE IF NOT EXISTS quarantine(
+            sha TEXT, series TEXT, stamp INTEGER, reason TEXT, existing TEXT, incoming TEXT, at INTEGER,
+            PRIMARY KEY(sha,series,stamp));
+        CREATE TABLE IF NOT EXISTS intake(
+            session INTEGER, at INTEGER, sha TEXT, added INTEGER, duplicate INTEGER, isolated INTEGER,
+            filled INTEGER, fresh INTEGER);
+        CREATE INDEX IF NOT EXISTS intake_sessions ON intake(session);
         CREATE TABLE IF NOT EXISTS deliveries(
             name TEXT PRIMARY KEY, signature TEXT, at INTEGER, status TEXT, reason TEXT);
     """)
@@ -76,6 +84,7 @@ def status():
         data["folder"] = str(tx_inbox.FOLDER)
         data["deliveries"] = [dict(r) for r in q.execute(
             "SELECT name,at,status,reason FROM deliveries ORDER BY at DESC,rowid DESC LIMIT 5")]
+        data["intake"] = tx_intake.summary(q)
         data["waiting"] = sum(1 for _ in tx_inbox.candidates(q, tx_inbox.FOLDER))
         return data
 
@@ -106,41 +115,25 @@ def receive(q, path, *, manual=False):
     raw = path.read_bytes()
     if len(raw)>MAX_BYTES:
         raise ValueError("檔案超過上限")
-    return ingest(q, tx.clean(json.loads(raw), end), manual)
+    conflicts = {}
+    payload = tx.clean(json.loads(raw), end, conflicts=conflicts)
+    return ingest(q, payload, manual, conflicts)
 
 
-def ingest(q, payload, manual=True):
+def ingest(q, payload, manual=True, conflicts=None):
     if not any(payload.values()):
         return "outside"
-    # Reject bad bars before they can poison the cache.
-    for row in payload["TX1"]:
-        o, h, low, close, v = [row.get(k) for k in tx.KEYS]
-        if None in (o, h, low, close, v) or not low <= min(o, close) <= max(o, close) <= h or v < 0:
-            raise ValueError("K 線欄位缺漏或高低價異常")
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    conflicts = {} if conflicts is None else conflicts
+    raw = json.dumps([payload, sorted(conflicts.items())] if conflicts else payload,
+                     sort_keys=True, separators=(",", ":")).encode()
     sha = tx.digest(raw)
     if q.execute("SELECT 1 FROM inbox WHERE sha=?", (sha,)).fetchone():
-        return "duplicate"
-    new = {k: {r["time"]:r for r in rows} for k, rows in payload.items()}
-    times = {t for rows in new.values() for t in rows}
-    for name, rows in tx.cached(tx.ROOT, (min(times), max(times))):
-        for row in rows:
-            t = row["time"]
-            incoming = new[name].get(t)
-            if incoming is None:
-                continue
-            if any(row[k] != incoming[k] for k in row.keys() & incoming.keys()):
-                raise ValueError("快取數值衝突")
-            if incoming.keys() <= row.keys():
-                del new[name][t]
-    # Bound each offline file to at most four calendar days of numerical rows.
-    chunks = {}
-    for name, rows in new.items():
-        for t, row in rows.items():
-            key = t // 345600000
-            if key not in chunks:
-                chunks[key] = {k: [] for k in tx.NAMES}
-            chunks[key][name].append(row)
+        n = q.execute("SELECT count(*) FROM quarantine WHERE sha=?", (sha,)).fetchone()[0]
+        counts = dict(added=0, duplicate=sum(map(len,payload.values()))-n, isolated=n, filled=0, fresh=0)
+        tx_intake.record(q, sha, counts, {})
+        return "isolated" if n else "duplicate"
+    chunks, counts = tx_intake.collect(payload, conflicts)
+    tx_intake.record(q, sha, counts, conflicts)
     for chunk in chunks.values():
         tx.store(tx.ROOT, chunk)
     now = int(time.time())
@@ -150,6 +143,8 @@ def ingest(q, payload, manual=True):
             put(q, "capture_status", "received")
         put(q, "attempt", 0)
         put(q, "retry", 0)
+    if conflicts:
+        return "isolated"
     return "cached" if chunks else "duplicate"
 
 
@@ -159,14 +154,25 @@ def scan(q, folder, limit=6):
     for i, (path, signature, stable) in enumerate(tx_inbox.candidates(q, folder)):
         if i >= limit or not stable:
             break
-        reason = ""
+        q.execute("SAVEPOINT delivery")
         try:
-            result = receive(q, path, manual=True)
-        except (ValueError, RecursionError, TypeError, OverflowError) as exc:
-            result = "rejected"
-            reason = str(exc) if type(exc) is ValueError and not str(exc).isascii() else "檔案格式不符"
-        q.execute("INSERT OR REPLACE INTO deliveries VALUES(?,?,?,?,?)",
-                  (path.name, signature, int(time.time()), result, reason))
+            reason = ""
+            try:
+                result = receive(q, path, manual=True)
+                if result == "isolated":
+                    n = q.execute("SELECT isolated FROM intake ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+                    reason = f"隔離 {n} 列，其他列已分流"
+            except (ValueError, RecursionError, TypeError, OverflowError) as exc:
+                q.execute("ROLLBACK TO delivery")
+                result = "rejected"
+                reason = str(exc) if type(exc) is ValueError and not str(exc).isascii() else "檔案格式不符"
+            q.execute("INSERT OR REPLACE INTO deliveries VALUES(?,?,?,?,?)",
+                      (path.name, signature, int(time.time()), result, reason))
+        except BaseException:
+            q.execute("ROLLBACK TO delivery")
+            raise
+        finally:
+            q.execute("RELEASE delivery")
     put(q, "scanned", int(time.time()))
 
 
@@ -261,6 +267,22 @@ def retry(q, reason, now):
     event(q, "retry" if n < len(RETRY) else "blocked", reason)
 
 
+def conflict_days(q, days):
+    # A Friday evening and early Saturday belong to the next trading day.
+    following = dict(zip(days, days[1:]))
+    result = {}
+    for stamp, count in q.execute("SELECT stamp,count(*) FROM quarantine GROUP BY stamp"):
+        local = datetime.fromtimestamp(stamp / 1000, TAIPEI)
+        day, minute = local.date(), local.hour * 60 + local.minute
+        if minute >= 900 or minute < 300:
+            day = following.get(day - timedelta(days=int(minute < 300)))
+        elif not 525 <= minute < 825:
+            continue
+        if day is not None:
+            result[str(day)] = result.get(str(day), 0) + count
+    return result
+
+
 def inventory(q, target, covered, full=False):
     """Index only local cache spans. Reuse unchanged days between timer runs."""
     with connection(calendar=True) as cal:
@@ -315,7 +337,11 @@ def inventory(q, target, covered, full=False):
         if sources:
             items[key] = dict(state="ready" if report["ready"] else "partial", sig=sig,
                               previous=str(prev), **report)
-    result = dict(days=[str(d) for d in days if d>=first], items=items)
+    reviews = conflict_days(q, days)
+    for key in reviews.keys() & items.keys():
+        if items[key]["state"] == "ready":
+            items[key] = dict(items[key], state="review", ready=False, sig=None)
+    result = dict(days=[str(d) for d in days if d>=first], items=items, conflicts=reviews)
     put(q, "inventory", result)
     return result
 
@@ -376,6 +402,10 @@ def run_local(q, full=False):
         put(q, "preview", None)
         report = tx.process(target)
         put(q, "preview", {k:report[k] for k in ("night", "day", "audit", "gaps")})
+        if report["ready"] and conflict_days(q, [report["previous"], target]).get(str(target)):
+            more = import_ready(q, target, 4-step, full)
+            event(q, "pending" if more else "blocked", "續傳日有隔離列，保留原值待核對")
+            break
         if not report["ready"]:
             more = import_ready(q, target, 4-step, full)
             event(q, "pending" if more else "need_capture" if report["audit"]["missing"]["minutes"]

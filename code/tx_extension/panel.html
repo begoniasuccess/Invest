@@ -12,13 +12,15 @@ small,output{display:block;margin:10px 0;color:#bedbe1}output{color:#94ead9}
 <button id="save">另存待送首批</button>
 <button id="recover">匯出上次暫存</button>
 <small>滑動後停約 5 秒自動下載至 Chrome 預設下載位置，請使用 Windows「下載」。待送塊數及讀取中皆為 0、且未顯示下載中再關閉 F12。排程每 5 分鐘檢查。中斷後下次開 F12 會續送。</small>
-<h3>缺段修復 · 分鐘核對</h3>
+<h3>自動補缺</h3><output id="autoStatus">等待本機缺段清單</output>
+<small>正常向歷史方向平移即可。僅處理已收到的 API，無法取得的分鐘仍列為待補。Dashboard 未開時一般自動下載照常運作。</small>
+<details><summary>手動核對（選用）</summary>
 <small>僅檢查畫面中央連續分鐘，保持滑鼠在面板上。核對本次 F12 及本機近期備份（各版最多掃約 12 萬筆）。每分鐘七組只核對圖表對應的 20 欄。缺 API 或縮寫不符均不送出。一般自動下載仍獨立運作。</small>
 <label><input type="checkbox" id="deepRepair">本次深查備份（各版最多約 500 萬筆，只查本機）</label><br>
 <select id="samples"><option>3</option><option>5</option><option>10</option></select> 分鐘
 <button id="checkChart">讀圖比對</button>
 <button id="sendChart" disabled>送出核對一致的原始列</button>
-<pre id="comparison"></pre>
+<pre id="comparison"></pre></details>
 <h3>本次 F12 收到的資料</h3><pre id="stats"></pre>
 <h3>即時缺段 · 台北時間</h3>
 <small>只檢查本次看到的日盤、夜盤（含畫面邊界）。未載入整個時段不會列出。附圖晚到會自動消除提示。實際跨批完整性以 Dashboard 為準。</small>

@@ -14,7 +14,8 @@ function pack(parts) {
   for(const {key,rows} of parts){
     for(const row of rows){
       const old=seen[key].get(row.time);
-      if(old && JSON.stringify(old)!==JSON.stringify(row))throw Error("跨批數值衝突 "+key+" "+localTime(row.time));
+      // Preserve both variants for per-minute quarantine in the local worker.
+      if(old && JSON.stringify(old)!==JSON.stringify(row))payload[key].push(row);
       if(!old){seen[key].set(row.time,row);payload[key].push(row)}
     }
   }

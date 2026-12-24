@@ -52,19 +52,20 @@ async function drain(){
     if(queued||failures||changed)schedule(delay);
   }
 }
-async function store(key,rows){
-  if(!rows.length)return;
-  const parts=split(key,rows);
+async function store(key,rows,contested=[]){
+  if(!rows.length&&!contested.length)return;
+  const parts=[...split(key,contested),...split(key,rows)];
   try{
     await saveParts(parts);
   }catch{
     failed.push(...parts);
     stopped=true;
     notice="本機儲存失敗，請勿關閉 F12，請清出空間後重試";
-    log(key,notice+" "+localTime(rows[0].time)+" 共 "+rows.length+" 筆");
+    log(key,notice+" "+localTime((rows[0]||contested[0]).time)+" 共 "+rows.length+" 筆");
     return;
   }
   queued+=parts.length;
+  if(!rows.length){schedule();return}
   const map=recent[key],s=stats[key];
   for(const row of rows){
     map.set(row.time,row);
@@ -92,8 +93,10 @@ chrome.devtools.network.onRequestFinished.addListener(req=>{
       if(timedOut)pending++;
       chain=chain.then(async()=>{
         const text=encoding==="base64"?atob(body):body;
-        const rows=collect(recent[key],text,key,msg=>log(key,msg));
-        await store(key,rows);
+        const contested=[];
+        const rows=collect(recent[key],text,key,msg=>log(key,msg),(old,row)=>contested.push(old,row));
+        await store(key,rows,contested);
+        if(typeof autoWake==="function")autoWake();
       }).catch(e=>log(key,safe(e))).finally(()=>pending--);
     });
   }catch{clearTimeout(timeout);pending--;log(key,"無法讀取回應")}
@@ -124,6 +127,7 @@ chrome.devtools.panels.create("Invest TX","","panel.html",view=>{
     el("recover").onclick=()=>manual(true);
     dirty=true;
     function update(){
+      el("autoStatus").textContent=autoStatus;
       el("stats").textContent=keys.map((k,j)=>{
         const s=stats[k];
         return labels[j]+"  "+s.count+(s.count?"  "+localTime(s.lo)+" ～ "+localTime(s.hi):"");
