@@ -103,6 +103,20 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(sorted(p.read_text() for p, _, _ in w.tx_inbox.candidates(q, folder)),
                              ["batch", "original"])
 
+    def test_timer_backlog(self):
+        folder = w.tx_inbox.FOLDER
+        folder.mkdir()
+        with closing(w.open_queue()) as q:
+            for i in range(25):
+                path = folder.parent / f"invest-tx-inbox-{1700000000000+i}.json"
+                path.write_text(json.dumps(dict.fromkeys(w.tx.NAMES, [])))
+                os.utime(path, (1,1))
+            w.scan(q,folder,24)
+            self.assertTrue(w.stable_backlog(q))
+            self.assertEqual(q.execute("SELECT count(*) FROM deliveries").fetchone()[0],24)
+            w.scan(q,folder,24)
+            self.assertFalse(w.stable_backlog(q))
+
     def test_drain_limits(self):
         with patch.object(w.time, "sleep"), patch.object(w, "run") as work:
             work.side_effect = ["pending", "pending", "need_capture"]
@@ -254,6 +268,7 @@ class WorkerTest(unittest.TestCase):
         path.write_text(json.dumps(raw))
         with closing(w.open_queue()) as q:
             self.assertEqual(w.receive(q,path), "isolated")
+            self.assertTrue(w.stable_backlog(q))
             with patch("tx_archive.store",side_effect=OSError):
                 with self.assertRaises(OSError):
                     w.archive_conflicts(q)
@@ -261,6 +276,7 @@ class WorkerTest(unittest.TestCase):
             w.archive_conflicts(q)
             w.receive(q,path)
             w.archive_conflicts(q)
+            self.assertFalse(w.stable_backlog(q))
             archive, = (w.tx.ROOT/"conflict_archive").glob("*/*.json")
             record, = json.loads(archive.read_bytes())["records"]
             self.assertEqual(record["file"],path.name)

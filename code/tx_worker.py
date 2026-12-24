@@ -155,8 +155,12 @@ def ingest(q, payload, manual=True, conflicts=None, filename=None):
 def scan(q, folder, limit=6):
     folder.mkdir(parents=True, exist_ok=True)
     tx_inbox.collect(folder, limit)
+    size = 0
     for i, (path, signature, stable) in enumerate(tx_inbox.candidates(q, folder)):
         if i >= limit or not stable:
+            break
+        size += path.stat().st_size
+        if i and size > MAX_BYTES:
             break
         q.execute("SAVEPOINT delivery")
         try:
@@ -390,7 +394,7 @@ def store_ready(q, index, keys, batch, reader):
         del index["items"][key]
 
 
-def run_local(q, full=False):
+def run_local(q, full=False, tick=False):
     end = latest_closed()
     put(q, "closed_through", str(end))
     with connection() as conn:
@@ -411,7 +415,7 @@ def run_local(q, full=False):
         put(q, "preview", {k:report[k] for k in ("night", "day", "audit", "gaps")})
         if report["ready"] and conflict_days(q, [report["previous"], target]).get(str(target)):
             more = import_ready(q, target, 4-step, full)
-            event(q, "pending" if more else "blocked", "續傳日有隔離列，保留原值待核對")
+            event(q, "pending" if more or (tick and stable_backlog(q)) else "blocked", "續傳日有隔離列，保留原值待核對")
             break
         if not report["ready"]:
             more = import_ready(q, target, 4-step, full)
@@ -462,7 +466,7 @@ def run(path=None, force=False, full=False, tick=False):
         try:
             if tick:
                 put(q, "tick", now)
-            scan(q, tx_inbox.FOLDER)
+            scan(q, tx_inbox.FOLDER, limit=24 if tick else 6)
             if path:
                 if receive(q, path) == "outside":
                     raise ValueError("檔案沒有待補範圍資料")
@@ -476,8 +480,11 @@ def run(path=None, force=False, full=False, tick=False):
             if force:
                 put(q, "attempt", 0)
             put(q, "heartbeat", now)
-            run_local(q, full)
+            run_local(q, full, tick=tick)
             state = get(q, "status")
+            if tick and state == "need_capture" and stable_backlog(q):
+                event(q, "pending", "本機尚有待匯入或待封存資料")
+                state = "pending"
             if state in ("need_capture", "pending"):
                 try:
                     more = tx_cleanup.prune(q, connection, int(time.time()), MAX_BYTES, end=date.fromisoformat(get(q, "closed_through")),
@@ -565,6 +572,18 @@ def capture_issue(reason):
             put(q, "capture_failures", 2)
         q.execute("INSERT INTO events(at,target,status,reason) VALUES(?,?,?,?)",
                   (int(time.time()), get(q, "target"), "capture_issue", reason))
+
+
+def stable_backlog(q):
+    if not get(q, "archive_error"):
+        cursor = get(q, "archive_progress", {}).get("cursor", 0)
+        if q.execute("SELECT 1 FROM quarantine WHERE rowid>? LIMIT 1", (cursor,)).fetchone():
+            return True
+    folder = tx_inbox.FOLDER
+    first = next(tx_inbox.candidates(q, folder), None)
+    if first:
+        return first[2]
+    return any(stable for _, _, stable in tx_inbox.downloads(folder))
 
 
 def drain():
