@@ -61,11 +61,18 @@ def collect(payload, conflicts):
     return chunks, counts
 
 
-def record(q, sha, counts, conflicts):
+def record(q, sha, counts, conflicts, filename=None):
     now = int(time.time())
-    for (key, stamp), (old, new, reason) in conflicts.items():
+    for (key, stamp), pair in conflicts.items():
+        old, new, reason = pair[:3]
+        if len(pair)>3:
+            for pos, variant in enumerate(pair[3]):
+                q.execute("INSERT OR IGNORE INTO conflict_extra VALUES(?,?,?,?,?)",
+                          (sha, key, stamp, pos, json.dumps(variant, sort_keys=True)))
         q.execute("INSERT OR IGNORE INTO quarantine VALUES(?,?,?,?,?,?,?)",
                   (sha, key, stamp, reason, json.dumps(old,sort_keys=True), json.dumps(new,sort_keys=True), now))
+    if conflicts and filename:
+        q.execute("INSERT OR IGNORE INTO conflict_origin VALUES(?,?)", (sha, filename))
     last = q.execute("SELECT session,at FROM intake ORDER BY rowid DESC LIMIT 1").fetchone()
     session = last[0] if last and now-last[1] < SESSION_GAP else now
     q.execute("INSERT INTO intake VALUES(?,?,?,?,?,?,?,?)",

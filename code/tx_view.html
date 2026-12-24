@@ -245,6 +245,8 @@ function showWorker(w){
    node('p','補齊 '+fmt(batch.filled)+' 分鐘 · 全新齊備 '+fmt(batch.fresh)+' 分鐘 · 入庫讀回 '+batch.verified+' 天'),
    node('div','新增 '+fmt(batch.added)+' 來源列 · 略過重複 '+fmt(batch.duplicates)+' 列 · 隔離 '+fmt(batch.conflicts)+' 列'),
    node('small','補齊指從部分來源湊齊七組。全新齊備含原本整分鐘缺漏及未收盤日。入庫讀回只確認與快取一致，隔離日期仍須核對。'))
+  box.append(node('div','本機封存已讀回 '+fmt(w.archive_progress?.rows||0)+' / '+fmt(batch.isolated_total)+
+   ' 列 · '+fmt(w.archive_progress?.files||0)+' 份 JSON'+(w.archive_error?' · 封存失敗，保留隔離紀錄待重試':''),w.archive_error?'warn':''))
   $('conflictCount').textContent='累計隔離 '+fmt(batch.isolated_total)+' 列 · 最近 12 筆'
   $('conflictList').replaceChildren(...batch.examples.map(c=>
    node('div',clock(c.stamp)+' · '+c.source+' · '+c.reason+' '+c.fields.join('、'),'warn')))

@@ -47,7 +47,10 @@ def clean(payload, end, *, conflicts=None):
             if t in bucket and bucket[t] != row:
                 if conflicts is None:
                     raise ValueError("同一分鐘數值衝突")
-                conflicts[name,t] = (bucket[t],row,"檔內衝突")
+                if (name,t) not in conflicts:
+                    conflicts[name,t] = (bucket[t],row,"檔內衝突",[])
+                else:
+                    conflicts[name,t][3].append(row)
                 continue
             bucket[t] = row
         result[name] = list(bucket.values())

@@ -45,6 +45,10 @@ def open_queue(path=None):
         CREATE TABLE IF NOT EXISTS quarantine(
             sha TEXT, series TEXT, stamp INTEGER, reason TEXT, existing TEXT, incoming TEXT, at INTEGER,
             PRIMARY KEY(sha,series,stamp));
+        CREATE TABLE IF NOT EXISTS conflict_extra(
+            sha TEXT, series TEXT, stamp INTEGER, pos INTEGER, payload TEXT,
+            PRIMARY KEY(sha,series,stamp,pos));
+        CREATE TABLE IF NOT EXISTS conflict_origin(sha TEXT PRIMARY KEY, filename TEXT);
         CREATE TABLE IF NOT EXISTS intake(
             session INTEGER, at INTEGER, sha TEXT, added INTEGER, duplicate INTEGER, isolated INTEGER,
             filled INTEGER, fresh INTEGER);
@@ -117,10 +121,10 @@ def receive(q, path, *, manual=False):
         raise ValueError("檔案超過上限")
     conflicts = {}
     payload = tx.clean(json.loads(raw), end, conflicts=conflicts)
-    return ingest(q, payload, manual, conflicts)
+    return ingest(q, payload, manual, conflicts, path.name)
 
 
-def ingest(q, payload, manual=True, conflicts=None):
+def ingest(q, payload, manual=True, conflicts=None, filename=None):
     if not any(payload.values()):
         return "outside"
     conflicts = {} if conflicts is None else conflicts
@@ -133,7 +137,7 @@ def ingest(q, payload, manual=True, conflicts=None):
         tx_intake.record(q, sha, counts, {})
         return "isolated" if n else "duplicate"
     chunks, counts = tx_intake.collect(payload, conflicts)
-    tx_intake.record(q, sha, counts, conflicts)
+    tx_intake.record(q, sha, counts, conflicts, filename)
     for chunk in chunks.values():
         tx.store(tx.ROOT, chunk)
     now = int(time.time())
@@ -437,6 +441,16 @@ def confirm(q, day, previous, conn):
     event(q, "ok", "全日讀回一致", str(day))
 
 
+def archive_conflicts(q):
+    """Export committed pairs separately from disposable inbox and cache files."""
+    from tx_archive import export_batches
+    folder = tx.ROOT / "conflict_archive"
+    previous = get(q, "archive_progress", {})
+    for progress in export_batches(q, folder, previous):
+        put(q, "archive_progress", progress)
+    put(q, "archive_error", "")
+
+
 def run(path=None, force=False, full=False, tick=False):
     with closing(open_queue()) as q, exclusive() as locked:
         if not locked:
@@ -449,6 +463,10 @@ def run(path=None, force=False, full=False, tick=False):
             if path:
                 if receive(q, path) == "outside":
                     raise ValueError("檔案沒有待補範圍資料")
+            try:
+                archive_conflicts(q)
+            except (OSError, sqlite3.Error) as exc:
+                put(q, "archive_error", type(exc).__name__)
             due = get(q, "retry", 0)
             if not force and (due is None or due > now):
                 return get(q, "status")

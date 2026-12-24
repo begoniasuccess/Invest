@@ -226,6 +226,32 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(values["TX1"]["close"],1)
             self.assertIsNone(values["iv"]["open"])
 
+    def test_archive_versions(self):
+        t = 1700000040000
+        path = w.QUEUE.parent / f"invest-tx-1m-{t}.json"
+        raw = {n: [] for n in w.tx.NAMES}
+        raw["iv"] = [dict(time=t, open=x, volume=None) for x in (4,5,6)]
+        path.write_text(json.dumps(raw))
+        with closing(w.open_queue()) as q:
+            self.assertEqual(w.receive(q,path), "isolated")
+            with patch("tx_archive.store",side_effect=OSError):
+                with self.assertRaises(OSError):
+                    w.archive_conflicts(q)
+            self.assertIsNone(w.get(q,"archive_progress"))
+            w.archive_conflicts(q)
+            w.receive(q,path)
+            w.archive_conflicts(q)
+            archive, = (w.tx.ROOT/"conflict_archive").glob("*/*.json")
+            record, = json.loads(archive.read_bytes())["records"]
+            self.assertEqual(record["file"],path.name)
+            self.assertEqual([record["baseline"],*record["alternatives"]],raw["iv"])
+            self.assertEqual(w.get(q,"archive_progress")["rows"],1)
+            w.put(q,"archive_progress",{})
+            archive.write_bytes(b"corrupt")
+            with self.assertRaises(OSError):
+                w.archive_conflicts(q)
+            self.assertEqual(archive.read_bytes(),b"corrupt")
+
     def test_conflict_inside_file(self):
         t = 1700000040000
         folder = w.tx_inbox.FOLDER
