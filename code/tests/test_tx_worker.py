@@ -103,6 +103,20 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(sorted(p.read_text() for p, _, _ in w.tx_inbox.candidates(q, folder)),
                              ["batch", "original"])
 
+    def test_capture_plan(self):
+        days = [date(2026,12,d) for d in (18,21,22,23)]
+        windows = w.tx.sessions(days[1],days[0])
+        t = min(w.tx.expected_minutes(windows))
+        payload = {k:[] for k in w.tx.NAMES}
+        payload["iv"] = [dict(time=t,open=None,volume=2),dict(time=t+60000,open=1)]
+        report,_,_ = w.tx.prepare(windows,payload,root=w.tx.ROOT)
+        plan = w.capture_plan(days,{days[2]}, {str(days[1]):report})
+        self.assertEqual(len(plan["sessions"]),4)
+        self.assertEqual(plan["sessions"][0],[t,t+839*60000])
+        self.assertEqual(plan["gaps"]["iv"][0][0],t+60000)
+        self.assertEqual(plan["gaps"]["TX1"][0][0],t)
+        self.assertEqual(w.capture_plan(days,set(),{})["sessions"],[])
+
     def test_timer_backlog(self):
         folder = w.tx_inbox.FOLDER
         folder.mkdir()

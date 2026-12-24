@@ -2,7 +2,7 @@
 // The only network destination here is the local, read-only gap calendar.
 let autoStatus="等待期天經典看盤",autoRanges=null,lastSync=0,autoBusy=false;
 let lastFailure=0,recovered=0,observed=0,watchTimer,autoTimer,lastMove=0,attempts=0;
-const gapUrl="http://127.0.0.1:8050/tx-data/repair-gaps";
+const gapUrl="http://127.0.0.1:8050/tx-data/capture-plan";
 const delayAuto=ms=>new Promise(r=>setTimeout(r,ms));
 function gapIndex(raw){
   const ranges={};
@@ -99,6 +99,57 @@ async function indexLocal(db,name){
     await delayAuto(180);
   }
 }
+const planLifetime=75*60000; // Idle worker checks once per hour.
+let plan=null,loadingPlan=null,retryPlan=0;
+const totals={seen:0,skip:0,gap:0,fresh:0,fallback:0};
+function parsePlan(raw){
+  const age=Date.now()-raw.at*1000;
+  if(raw.version!==1||!Number.isSafeInteger(raw.at)||age< -60000||age>planLifetime||
+     !Array.isArray(raw.sessions))throw Error("清單過期");
+  let prev=0;
+  for(const [a,b] of raw.sessions){
+    if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<=prev||a%60000||
+       ![299,839].includes((b-a)/60000))throw Error("時段異常");
+    prev=b;
+  }
+  return {sessions:raw.sessions,gaps:gapIndex(raw.gaps),expires:raw.at*1000+planLifetime};
+}
+async function localPlan(){
+  const now=Date.now();
+  if(plan&&now<plan.expires&&now-lastSync<300000)return plan;
+  if(loadingPlan)return loadingPlan;
+  if(now<retryPlan)return null;
+  loadingPlan=(async()=>{
+    try{
+      const r=await fetch(gapUrl,{credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(4000)});
+      if(!r.ok)throw Error();
+      plan=parsePlan(await r.json());
+      autoRanges=plan.gaps;
+      lastSync=Date.now();
+      attempts=0;
+      return plan;
+    }catch{
+      plan=autoRanges=null;
+      retryPlan=Date.now()+60000;
+      return null;
+    }
+  })();
+  try{return await loadingPlan}finally{loadingPlan=null}
+}
+function acceptMinute(snapshot,key,t){
+  totals.seen++;
+  if(!snapshot){totals.fallback++;return true}
+  if(!wanted(snapshot.sessions,t)){totals.fresh++;return true}
+  if(wanted(snapshot.gaps[key],t)){totals.gap++;return true}
+  totals.skip++;
+  return false;
+}
+function planSummary(){
+  const mode=plan&&Date.now()<plan.expires?"智慧補缺":"一般收集（等待有效清單）";
+  return mode+" · 有效來源列 "+totals.seen+" · 略過 "+totals.skip+" ("+
+    (100*totals.skip/(totals.seen||1)).toFixed(1)+"%) · 缺段 "+totals.gap+
+    " · 未建檔 "+totals.fresh+" · 未篩選 "+totals.fallback;
+}
 function chartActivity(){
   if(location.origin!=="https://alpha.futures-ai.com"||location.pathname!=="/quote")return null;
   const doc=[...document.querySelectorAll("iframe")].find(f=>
@@ -157,13 +208,7 @@ async function autoRun(){
   try{
     const at=await evaluateChart("("+chartActivity.toString()+")()");
     if(!at)return;
-    if(!autoRanges||Date.now()-lastSync>=300000){
-      const r=await fetch(gapUrl,{credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(5000)});
-      if(!r.ok)throw Error("本機清單無法讀取");
-      autoRanges=gapIndex(await r.json());
-      lastSync=Date.now();
-      attempts=0;
-    }
+    if(!await localPlan())throw Error("本機清單無法讀取");
     autoStatus="比對本機備份中，正常滑動即可";
     await navigator.locks.request("invest-tx-auto",{ifAvailable:true},async lock=>{
       if(!lock)return;

@@ -93,8 +93,14 @@ chrome.devtools.network.onRequestFinished.addListener(req=>{
       if(timedOut)pending++;
       chain=chain.then(async()=>{
         const text=encoding==="base64"?atob(body):body;
-        const contested=[];
-        const rows=collect(recent[key],text,key,msg=>log(key,msg),(old,row)=>contested.push(old,row));
+        const snapshot=typeof localPlan==="function"?await localPlan():null;
+        const contested=[],skipped=[];
+        const rows=collect(recent[key],text,key,msg=>log(key,msg),(old,row)=>contested.push(old,row),t=>{
+          if(typeof acceptMinute!=="function"||acceptMinute(snapshot,key,t))return true;
+          skipped.push({time:t});
+          return false;
+        });
+        if(skipped.length){mark(key,skipped);dirty=true}
         await store(key,rows,contested);
         if(typeof autoWake==="function")autoWake();
       }).catch(e=>log(key,safe(e))).finally(()=>pending--);
@@ -127,6 +133,7 @@ chrome.devtools.panels.create("Invest TX","","panel.html",view=>{
     el("recover").onclick=()=>manual(true);
     dirty=true;
     function update(){
+      el("planStatus").textContent=planSummary();
       el("autoStatus").textContent=autoStatus;
       el("stats").textContent=keys.map((k,j)=>{
         const s=stats[k];

@@ -12,6 +12,8 @@ small,output{display:block;margin:10px 0;color:#bedbe1}output{color:#94ead9}
 <button id="save">另存待送首批</button>
 <button id="recover">匯出上次暫存</button>
 <small>滑動後停約 5 秒自動下載至 Chrome 預設下載位置，請使用 Windows「下載」。待送塊數及讀取中皆為 0、且未顯示下載中再關閉 F12。排程每 5 分鐘檢查。中斷後下次開 F12 會續送。</small>
+<h3>智慧補缺 · 本次 F12</h3><output id="planStatus"></output>
+<small>依本機清單過濾已備妥的分鐘與來源，不追蹤已備妥列的後續改值。計數為去重前有效列，實際入庫請看 Dashboard。</small>
 <h3>自動補缺</h3><output id="autoStatus">等待本機缺段清單</output>
 <small>正常向歷史方向平移即可。僅處理已收到的 API，無法取得的分鐘仍列為待補。Dashboard 未開時一般自動下載照常運作。</small>
 <details><summary>手動核對（選用）</summary>

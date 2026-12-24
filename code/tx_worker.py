@@ -81,7 +81,7 @@ def status():
     if not QUEUE.exists():
         return {}
     with closing(open_queue()) as q:
-        data = {r[0]: json.loads(r[1]) for r in q.execute("SELECT k,v FROM state")}
+        data = {r[0]: json.loads(r[1]) for r in q.execute("SELECT k,v FROM state WHERE k!='capture_plan'")}
         data["events"] = [dict(r) for r in q.execute("SELECT * FROM events ORDER BY id DESC LIMIT 5")]
         data["issues"] = [dict(r) for r in q.execute("SELECT * FROM checks WHERE status!='ok' ORDER BY day DESC LIMIT 30")]
         data["queued"] = q.execute("SELECT count(*) FROM inbox WHERE done IS NULL").fetchone()[0]
@@ -294,6 +294,30 @@ def conflict_days(q, days):
     return result
 
 
+def capture_plan(days, verified, items, upcoming=None, upcoming_gaps=None):
+    """Only explicitly known sessions may suppress a download. Ends are inclusive."""
+    sessions = []
+    gaps = {k: [] for k in tx.NAMES}
+    calendar = days + ([upcoming] if upcoming and upcoming_gaps else [])
+    for prev, day in zip(calendar, calendar[1:]):
+        item = items.get(str(day), {})
+        missing = upcoming_gaps if day == upcoming else item.get("gaps")
+        if day not in verified and (not missing or set(missing) != set(tx.NAMES)):
+            continue
+        try:
+            windows = tx.sessions(day, prev)
+        except ValueError:
+            continue
+        for start, end in windows:
+            lo, hi = [int(datetime.fromisoformat(x).replace(tzinfo=TAIPEI).timestamp())*1000
+                      for x in (start, end)]
+            sessions.append([lo, hi-60000])
+        if day not in verified:
+            for key, group in missing.items():
+                gaps[key].extend(group["ranges"])
+    return dict(version=1, at=int(time.time()), sessions=sessions, gaps=gaps)
+
+
 def inventory(q, target, covered, full=False):
     """Index only local cache spans. Reuse unchanged days between timer runs."""
     with connection(calendar=True) as cal:
@@ -302,11 +326,13 @@ def inventory(q, target, covered, full=False):
             "AND date<=%s AND date <> ALL(%s::date[]) ORDER BY date", (date.fromisoformat(get(q, "closed_through")), tx.TX_CLOSED))]
         upcoming = cal.execute("SELECT min(date) FROM fm_taiwan_stock_trading_date "
                                "WHERE date>%s AND date <> ALL(%s::date[])", (days[-1], tx.TX_CLOSED)).fetchone()[0]
+    upcoming_gaps = None
     preview = None
     if upcoming:
         try:
             report, sources, _ = tx.prepare(tx.sessions(upcoming, days[-1]))
             if sources:
+                upcoming_gaps = report["gaps"]
                 preview = dict(date=str(upcoming), minutes=report["night"] + report["day"])
         except ValueError:
             preview = dict(date=str(upcoming), review=True)
@@ -336,7 +362,7 @@ def inventory(q, target, covered, full=False):
         hashes = sorted(h for h,a,b in files if a<=hi and b>=lo)
         if not hashes:
             continue
-        sig = tx.digest(json.dumps([windows,hashes]).encode())
+        sig = tx.digest(json.dumps([2,windows,hashes]).encode())
         if old.get(key,{}).get("sig")==sig:
             items[key] = old[key]
             continue
@@ -354,6 +380,9 @@ def inventory(q, target, covered, full=False):
             items[key] = dict(items[key], state="review", ready=False, sig=None)
     result = dict(days=[str(d) for d in days if d>=first], items=items, conflicts=reviews)
     put(q, "inventory", result)
+    checked = {date.fromisoformat(r[0]) for r in q.execute("SELECT day FROM checks WHERE status='ok'")}
+    plan = capture_plan(days, covered & checked, items, upcoming, upcoming_gaps)
+    put(q, "capture_plan", plan)
     return result
 
 

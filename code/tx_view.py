@@ -128,12 +128,18 @@ def conflicts(day: str = "", indicator: str = "", page: int = Query(1, ge=1)):
         return query_conflicts(q, day, indicator, page)
 
 
+@app.get("/capture-plan")
 @app.get("/repair-gaps")
 def repair_gaps(request: Request):
     origin = extension_origin()
     if request.client is None or request.client.host not in ("127.0.0.1", "::1") or request.headers.get("origin") != origin:
         raise HTTPException(status_code=403)
     with closing(sqlite3.connect(tx_worker.QUEUE.as_uri()+"?mode=ro", uri=True, timeout=2)) as queue:
+        if request.url.path.endswith("/capture-plan"):
+            plan = tx_worker.get(queue, "capture_plan")
+            if not plan:
+                raise HTTPException(503)
+            return JSONResponse(plan, headers={"Access-Control-Allow-Origin": origin, "Vary": "Origin"})
         inventory = tx_worker.get(queue, "inventory", {})
     missing = {k: [] for k in tx_worker.tx.NAMES}
     for item in inventory.get("items", {}).values():

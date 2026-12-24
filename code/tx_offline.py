@@ -181,7 +181,12 @@ def prepare(windows, payload=None, root=ROOT):
     fingerprint = digest(json.dumps([sources[k] for k in sorted(sources)], sort_keys=True).encode())
     if payload is not None and any(payload.values()):
         store(root, payload)
-    missing = {n: sorted(t for t in expected if (t, n) not in sources) for n in NAMES}
+    required = {n: set() for n in NAMES}
+    required["TX1"].update(KEYS)
+    for key, (_, _, cols) in FIELDS.items():
+        required["iv" if key == "atm" else key].update(cols.split())
+    missing = {n: sorted(t for t in expected if not required[n] <= sources.get((t, n), {}).keys())
+               for n in NAMES}
     gaps = {}
     for name, times in missing.items():
         ranges = []
