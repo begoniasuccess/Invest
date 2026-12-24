@@ -17,7 +17,7 @@ def due(now):
         return True
     with closing(sqlite3.connect(QUEUE, timeout=5)) as db:
         state = dict(db.execute("SELECT k,v FROM state"))
-        if tx_inbox.pending(db, tx_inbox.FOLDER):
+        if tx_inbox.pending(db, tx_inbox.FOLDER) or next(tx_inbox.daily_files(tx_inbox.FOLDER), None):
             return True
         if state.get("retry") == "null":
             return False

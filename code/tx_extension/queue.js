@@ -12,6 +12,7 @@ function pack(parts) {
   const payload=empty();
   const seen=Object.fromEntries([...series].map(k=>[k,new Map()]));
   for(const {key,rows} of parts){
+    if(!series.has(key))continue;
     for(const row of rows){
       const old=seen[key].get(row.time);
       // Preserve both variants for per-minute quarantine in the local worker.
@@ -78,8 +79,11 @@ async function download(payload,prefix,batch){
   }finally{URL.revokeObjectURL(url)}
 }
 async function sendOne(parts,batch,write=download,ack=confirmBatch){
-  const payload=pack(parts);
-  await write(payload,"invest-tx-inbox-",batch);
+  const daily=parts[0].key.startsWith("1d/");
+  parts=parts.filter(p=>p.key.startsWith("1d/")===daily);
+  const payload=pack(daily?parts.map(p=>({...p,key:p.key.slice(3)})):parts);
+  await write(daily?{period:"1d",symbol:"TX-1",bars:payload}:payload,
+    daily?"invest-tx-day-":"invest-tx-inbox-",batch);
   await ack(parts,batch);
   return Object.values(payload).reduce((n,v)=>n+v.length,0);
 }

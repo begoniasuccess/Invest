@@ -238,3 +238,49 @@ def minute(day: date, core: bool = False):
     if not rows:
         raise HTTPException(404, "無分鐘資料")
     return rows
+
+
+@app.get("/daily")
+def daily(year: int = Query(0, ge=0, le=2100)):
+    from datetime import datetime
+    from tx_daily import inspect
+    cutoff = tx_worker.tx.close_limit(datetime.now(tx_worker.TAIPEI))
+    with connect() as c:
+        if not c.execute("SELECT to_regclass('tx.daily_history') AS t").fetchone()["t"]:
+            return dict(years=[], rows=[])
+        spans = c.execute('''SELECT series,min(trade_date) lo,max(trade_date) hi,
+            count(distinct trade_date) n FROM tx.daily_history GROUP BY series''').fetchall()
+        if not spans:
+            return dict(years=[], rows=[])
+        years = list(range(cutoff.year, 2009, -1))
+        if not year:
+            year = max(r["hi"] for r in spans).year
+        if year not in years:
+            raise HTTPException(400,"日線年度超出範圍")
+        lo,hi = date(year,1,1),min(cutoff,date(year,12,31))
+        legacy = {r["trade_date"]:r for r in c.execute('''SELECT * FROM tx.bars
+            JOIN tx.indicators USING(period,stamp) WHERE period='1d' AND trade_date BETWEEN %s AND %s''',
+            (lo,hi))}
+        groups, variants = {}, {}
+        for r in c.execute('''SELECT trade_date,series,payload,received_at FROM tx.daily_history
+                WHERE trade_date BETWEEN %s AND %s ORDER BY trade_date,received_at,version''',(lo,hi)):
+            d,k = r["trade_date"],r["series"]
+            item=groups.setdefault(d,{})
+            if k in item:
+                variants.setdefault(d,set()).add(k)
+            item.setdefault(k,r["payload"])
+    with tx_worker.connection(calendar=True) as cal:
+        calendar={r[0] for r in cal.execute('''SELECT DISTINCT date FROM fm_taiwan_stock_trading_date
+            WHERE date BETWEEN %s AND %s AND date <> ALL(%s::date[])''',(lo,hi,tx_worker.tx.TX_CLOSED))}
+    rows=[]
+    for d in sorted(calendar|groups.keys(),reverse=True):
+        raw=groups.get(d,{})
+        values,issues=inspect(raw,legacy.get(d))
+        if d not in calendar:
+            issues.append("日曆待核對")
+        if d in variants:
+            issues.append("版本衝突 "+",".join(sorted(variants[d])))
+        state = ("absent" if not raw else "partial" if any("缺來源" in i for i in issues)
+                 else "review" if issues else "ok")
+        rows.append(dict(day=d,state=state,issues=issues if raw else [],**values))
+    return dict(years=years,year=year,spans=spans,rows=rows)

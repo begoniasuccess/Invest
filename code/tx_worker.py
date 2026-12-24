@@ -14,6 +14,7 @@ import tx_inbox
 import tx_cleanup
 import tx_intake
 import tx_core
+import tx_daily
 from tx_quality import TAIPEI
 
 QUEUE = tx.ROOT / "queue.sqlite3"
@@ -502,6 +503,13 @@ def run(path=None, force=False, full=False, tick=False):
         try:
             if tick:
                 put(q, "tick", now)
+            try:
+                daily = tx_daily.collect(connection)
+                if daily:
+                    put(q, "daily_import", daily)
+                    put(q, "daily_error", "")
+            except (psycopg.Error, OSError, ValueError) as exc:
+                put(q, "daily_error", type(exc).__name__)
             scan(q, tx_inbox.FOLDER, limit=24 if tick else 6)
             if path:
                 if receive(q, path) == "outside":

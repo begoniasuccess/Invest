@@ -14,7 +14,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||sender.url!==chrome.runtime.getURL("devtools.html")||
      msg?.type!=="txExport"||typeof msg.url!=="string"||
      !msg.url.startsWith("blob:"+chrome.runtime.getURL(""))||
-     !["invest-tx-inbox-","invest-tx-1m-"].includes(msg.prefix)||
+     !["invest-tx-inbox-","invest-tx-1m-","invest-tx-day-"].includes(msg.prefix)||
      !Number.isSafeInteger(msg.batch)||!/^\d{13}$/.test(String(msg.batch)))return;
   downloadFile(msg).then(reply,()=>reply({ok:false,reason:"Chrome 下載中斷、逾時或權限不足"}));
   return true;

@@ -65,6 +65,11 @@ async function store(key,rows,contested=[]){
     return;
   }
   queued+=parts.length;
+  if(key.startsWith("1d/")){
+    dailyCounts[key.slice(3)]+=rows.length;
+    schedule(queued>=MAX_CHUNKS?0:4500);
+    return;
+  }
   if(!rows.length){schedule();return}
   const map=recent[key],s=stats[key];
   for(const row of rows){
@@ -78,11 +83,37 @@ async function store(key,rows,contested=[]){
   dirty=true;
   schedule(queued>=MAX_CHUNKS?0:4500);
 }
+const dailyCounts=Object.fromEntries(keys.map(k=>[k,0]));
+async function storeDaily(key,text){
+  const input=JSON.parse(text).bars;
+  if(!Array.isArray(input)||!input.length){log(key,"日線無歷史列");return}
+  const rows=[];
+  let invalid=0,open=0;
+  for(const bar of input){
+    const t=bar?.time;
+    if(!Number.isSafeInteger(t)||t%86400000){invalid++;continue}
+    if(t<Date.UTC(2010,0,1))continue;
+    if(t+20700000>Date.now()){open++;continue} // 13:45 Taipei
+    const row={time:t};
+    for(const col of columns)if(Object.hasOwn(bar,col))row[col]=bar[col];
+    if(Object.values(row).some(v=>v!==null&&(!Number.isFinite(v)||Math.abs(v)>1e15))){
+      invalid++;continue;
+    }
+    rows.push(row);
+  }
+  if(invalid)log(key,"日 K 時間或格式待確認 "+invalid+" 列");
+  if(open)notice="未收盤日 K 暫不收錄";
+  if(!rows.length)return;
+  await store("1d/"+key,rows);
+}
 chrome.devtools.network.onRequestFinished.addListener(req=>{
   if(req.request.method!=="GET")return;
-  let key;
-  try{key=source(req.request.url)}catch{return}
-  if(!key||!activeKeys().includes(key))return;
+  let key,daily;
+  try{
+    daily=source(req.request.url,true);
+    key=daily||source(req.request.url);
+  }catch{return}
+  if(!key||(!daily&&!activeKeys().includes(key)))return;
   if(req.response.status!==200){log(key,"HTTP "+req.response.status);return}
   pending++;
   let timedOut=false;
@@ -93,6 +124,7 @@ chrome.devtools.network.onRequestFinished.addListener(req=>{
       if(timedOut)pending++;
       chain=chain.then(async()=>{
         const text=encoding==="base64"?atob(body):body;
+        if(daily)return storeDaily(key,text);
         const snapshot=typeof localPlan==="function"?await localPlan():null;
         const contested=[],skipped=[];
         const rows=collect(recent[key],text,key,msg=>log(key,msg),(old,row)=>contested.push(old,row),t=>{
@@ -140,6 +172,7 @@ chrome.devtools.panels.create("Invest TX","","panel.html",view=>{
     el("recover").onclick=()=>manual(true);
     dirty=true;
     function update(){
+      el("dayCount").textContent=keys.map((k,i)=>labels[i]+" "+dailyCounts[k]).join(" · ");
       el("planStatus").textContent=planSummary();
       el("manualCheck").hidden=coreOnly;
       el("autoStatus").textContent=coreOnly?"第一階段 · 只收主圖、主散方向、攻擊力道、掛單能量。七組讀圖核對暫停。":autoStatus;

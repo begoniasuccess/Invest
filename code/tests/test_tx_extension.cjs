@@ -115,6 +115,16 @@ process.exitCode=1;
   await send("TX-1",[bar(80002)]);
   assert.equal(pendingJobs.length,3);
   assert.equal(run("totals.fallback"),1);
+  const daily=run("split('1d/iv',[{time:Date.UTC(2025,0,6),open:1,volume:2}])");
+  const mixed=[...daily,...run("split('TX1',[{time:123}])")];
+  await context.sendOne(mixed,1,(payload,prefix)=>{
+    assert.equal(prefix,"invest-tx-day-");
+    assert.equal(payload.bars.iv.length,1);
+    assert.equal(payload.bars.TX1.length,0);
+  },parts=>assert.equal(parts.length,1));
+  run("coreOnly=true");
+  await send("TX-1#iv",[{...bar(0),time:Date.UTC(2025,0,6)}],"GET","1D");
+  assert.equal(pendingJobs.at(-1).key,"1d/iv");
   process.exitCode=0;
   console.log("OK: source filters, gap fill, Null, conflict, HTTP, 62001 rows, retry and batch limits");
 })().catch(e=>{console.error(e);process.exitCode=1});

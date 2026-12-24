@@ -8,6 +8,19 @@ FOLDER = Path.home() / "Downloads" / "Invest-TX-Inbox"
 NAME = re.compile(r"invest-tx-1m-\d{13}(?: \(\d+\))?\.json")
 
 
+def daily_files(folder):
+    for path in sorted(folder.parent.glob("invest-tx-day-*.json")):
+        if not re.fullmatch(r"invest-tx-day-\d{13}(?: \(\d+\))?\.json", path.name):
+            continue
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if (stat.S_ISREG(info.st_mode) and time.time()-info.st_mtime >= 3
+                and not getattr(info,"st_file_attributes",0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            yield path
+
+
 def downloads(folder):
     for path in folder.parent.glob("invest-tx-inbox-*.json"):
         name = path.name.replace("invest-tx-inbox-", "invest-tx-1m-", 1)

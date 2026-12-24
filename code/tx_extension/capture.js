@@ -1,11 +1,11 @@
 "use strict";
 const series = new Set(["TX1","bs_indicator_acc","bs_indicator","trade_info","opmf_acc","opof","iv"]);
-function source(url) {
+function source(url,daily=false) {
   const u = new URL(url);
   const p = u.searchParams;
   if (u.origin !== "https://tv-signalr.cht.futures-ai.com" || u.pathname !== "/history" ||
       p.get("agent") !== "futuresai" || p.get("product") !== "web" ||
-      p.get("resolution") !== "1" || p.has("intraday")) return;
+      !(daily?["D","1D"]:["1"]).includes(p.get("resolution")) || p.has("intraday")) return;
   const s = p.get("symbol") || "";
   const key = s === "TX-1" ? "TX1" : s.startsWith("TX-1#") ? s.slice(5) : "";
   if (series.has(key)) return key;

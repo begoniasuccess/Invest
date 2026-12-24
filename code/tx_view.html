@@ -45,6 +45,7 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 #comparison th{position:sticky;top:0;background:#eaf3f5;color:#254758}
 #comparison td:nth-child(6){font-weight:650;background:#f2f8f7}
 #comparison td:first-child,#comparison th:first-child{text-align:left}
+#dailyTable th{position:sticky;top:0;background:#eaf3f5}#dailyTable td:first-child{position:sticky;left:0;background:white}
 </style>
 <header><div class="flex"><b>TX-1</b><strong>台指期歷史資料檢閱</strong></div><div class="flex"><small id="sync">正在讀取本機資料庫</small><button id="refresh">更新檢視</button></div></header>
 <div id="error" role="alert"></div>
@@ -62,6 +63,16 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <div id="issues" class="flex"></div></div>
 </aside>
 <div style="min-width:0">
+<article>
+<details id="dailyPanel"><summary style="cursor:pointer;color:#126b64;font-weight:650">日 K · 原生全日行情與六組附圖</summary>
+<section style="margin-top:12px"><div class="flex"><select aria-label="日 K 年度" id="dailyYear"></select>
+<select aria-label="日 K 狀態" id="dailyFilter"><option value="">全部交易日</option><option value="ok">檢查通過</option><option value="review">待核對</option><option value="partial">缺來源</option><option value="absent">未收</option></select><button id="reloadDaily">更新日 K</button></div>
+<b id="dailyCount" role="status"></b></section>
+<small id="dailySpans"></small>
+<div style="overflow:auto;max-height:425px"><table id="dailyTable"></table></div>
+<small>顯示首次收到的日線原值。全零、原始 Null、版本差異及日曆異常均保留待查。來源起訖包含零值，不代表全期有效。日期依網站日線標籤。</small>
+</details>
+</article>
 <article>
 <section class="flex"><h2>下載進度日曆</h2><select id="coverageScope" aria-label="驗收範圍"><option value="core">第一階段 · 主圖＋三個附圖</option><option value="all">完整七組</option></select><select id="downloadMonth" aria-label="選取月份"></select></section>
 <p id="downloadStats"></p>
@@ -413,6 +424,39 @@ async function offline(commit){
 }
 $('preview').onclick=()=>offline(false)
 $('commit').onclick=()=>offline(true)
+let dailyData=[],dailySeq=0
+const sourceNames={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opmf_acc:'選擇權金流',opof:'訂單流',iv:'波動率及價平'}
+function dailyRender(){
+ const table=$('dailyTable'),filter=$('dailyFilter').value
+ table.replaceChildren()
+ const header=table.insertRow()
+ for(const h of ['日期','狀態','開','高','低','收','成交量',...allGroups.map(g=>g[0]),'待查原因'])header.append(node('th',h))
+ const states={ok:'檢查通過',review:'待核對',partial:'缺來源',absent:'未收'}
+ $('dailyCount').textContent=Object.entries(states).map(([k,v])=>v+' '+dailyData.filter(r=>r.state===k).length).join(' · ')
+ for(const r of dailyData){
+  if(filter&&filter!==r.state)continue
+  const tr=table.insertRow()
+  const note=r.issues.map(i=>i.replace(/^([a-z_]+|TX1) /,(_,k)=>(sourceNames[k]||k)+' ')).join('、')
+  for(const value of [r.day,states[r.state],...[r.o,r.h,r.l,r.c,r.volume].map(fmt),
+   ...allGroups.map(([,k,n])=>values(r,k,n).map(fmt).join(' / ')),note])tr.insertCell().textContent=value
+  tr.cells[1].className=r.state==='ok'?'stored':r.state
+ }
+}
+async function loadDaily(){
+ const seq=++dailySeq
+ try{
+  const d=await api('./daily?year='+($('dailyYear').value||0))
+  if(seq!==dailySeq)return
+  $('dailyYear').replaceChildren(...d.years.map(y=>new Option(y+' 年',y)))
+  $('dailyYear').value=d.year||''
+  $('dailySpans').textContent=(d.spans||[]).map(r=>sourceNames[r.series]+' '+r.lo+' ～ '+r.hi+' ('+r.n+')').join(' · ')||'尚無日線原始資料'
+  dailyData=d.rows
+  dailyRender()
+ }catch{if(seq===dailySeq)$('dailyCount').textContent='日線讀取失敗，請重試'}
+}
+$('dailyPanel').ontoggle=()=>{if($('dailyPanel').open)loadDaily()}
+$('dailyYear').onchange=$('reloadDaily').onclick=loadDaily
+$('dailyFilter').onchange=dailyRender
 async function refresh(){
  try{
  const d=await api('./progress'),m=d.progress.find(r=>r.period==='1m'),daily=d.progress.find(r=>r.period==='1d')
@@ -431,7 +475,9 @@ async function refresh(){
  $('stats').replaceChildren(node('b',fmt(dates.length),'big'),node('span','個交易日'))
  stat('stats','已入庫分鐘',fmt(m.rows_n));stat('stats','最新',m.newest||'—');stat('stats','最早',m.oldest||'—')
  stat('stats','下次往前補',m.before_or_on);stat('stats','回補至',m.earliest)
- $('daily').replaceChildren(node('small','日 K 暫緩 · 已存 '+(daily?.rows_n||0)+' 筆，分鐘完成後再補原值'))
+ const di=d.worker?.daily_import
+ $('daily').textContent=d.worker?.daily_error?'日 K 匯入待查 '+d.worker.daily_error:di?'日 K 最近新增 '+di.added+' 列 · 異常檔 '+di.rejected+' 份':'日 K · 等待原始回應'
+ if($('dailyPanel').open)loadDaily()
  $('years').replaceChildren();let totals={}
  for(let x of dates){let y=x.trade_date.slice(0,4),a=totals[y]??=[0,0];a[0]++;a[1]+=x.rows_n}
  for(let y of Object.keys(totals).reverse())stat('years',y,totals[y].map(fmt).join(' / '))
