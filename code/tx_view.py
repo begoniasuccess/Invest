@@ -243,7 +243,7 @@ def minute(day: date, core: bool = False):
 @app.get("/daily")
 def daily(year: int = Query(0, ge=0, le=2100)):
     from datetime import datetime
-    from tx_daily import inspect
+    from tx_daily import assess
     cutoff = tx_worker.tx.close_limit(datetime.now(tx_worker.TAIPEI))
     with connect() as c:
         if not c.execute("SELECT to_regclass('tx.daily_history') AS t").fetchone()["t"]:
@@ -275,12 +275,5 @@ def daily(year: int = Query(0, ge=0, le=2100)):
     rows=[]
     for d in sorted(calendar|groups.keys(),reverse=True):
         raw=groups.get(d,{})
-        values,issues=inspect(raw,legacy.get(d))
-        if d not in calendar:
-            issues.append("日曆待核對")
-        if d in variants:
-            issues.append("版本衝突 "+",".join(sorted(variants[d])))
-        state = ("absent" if not raw else "partial" if any("缺來源" in i for i in issues)
-                 else "review" if issues else "ok")
-        rows.append(dict(day=d,state=state,issues=issues if raw else [],**values))
+        rows.append(dict(day=d,**assess(raw,legacy.get(d),variants.get(d,()),d in calendar)))
     return dict(years=years,year=year,spans=spans,rows=rows)

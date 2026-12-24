@@ -12,6 +12,7 @@ from tx_quality import TAIPEI
 
 DAY = 86400000
 LIMIT = 32*1024*1024
+OPTIONAL = ("opmf_acc","opof","iv")
 FIELDS = {"TX1":tx.KEYS}
 for key, (_,_,cols) in tx.FIELDS.items():
     k = "iv" if key=="atm" else key
@@ -21,7 +22,7 @@ for key, (_,_,cols) in tx.FIELDS.items():
 def decode(doc, cutoff):
     if (not isinstance(doc,dict) or set(doc)!={"period","symbol","bars"} or
             doc["period"]!="1d" or doc["symbol"]!="TX-1" or
-            not isinstance(doc["bars"],dict) or set(doc["bars"])!=set(tx.NAMES)):
+            not isinstance(doc["bars"],dict) or set(doc["bars"])-set(tx.NAMES)):
         raise ValueError("日線格式不符")
     rows = {}
     for key, group in doc["bars"].items():
@@ -116,13 +117,18 @@ def collect(connection):
 
 
 def inspect(raw, display=None):
-    issues=[]
+    issues,notes,covered=[],[],[]
+    available=set()
     values={}
     for key,cols in FIELDS.items():
         row=raw.get(key)
         if row is None or not set(cols)<=row.keys():
-            issues.append(key+" 缺來源或欄位")
+            if key not in OPTIONAL:
+                issues.append(key+" 缺來源或欄位")
             continue
+        available.add(key)
+        if key in OPTIONAL:
+            covered.append(key)
         nums=[row[c] for c in cols]
         if key=="TX1":
             o,h,l,c,v=nums
@@ -130,15 +136,19 @@ def inspect(raw, display=None):
                 issues.append("主圖異常")
             values.update(zip(("o","h","l","c","volume"),nums))
         elif all(n==0 for n in nums):
-            issues.append(key+" 全零")
+            notes.append(key+" 全零")
         if None in nums:
-            issues.append(key+" 原始 Null")
+            (notes if key in OPTIONAL else issues).append(key+" 原始 Null")
     for key,(_,name,cols) in tx.FIELDS.items():
         row=raw.get("iv" if key=="atm" else key,{})
         nums=[row.get(c) for c in cols.split()]
         values[name]=nums[0] if len(nums)==1 else nums
+    sources={name:("iv" if k=="atm" else k) for k,(_,name,_) in tx.FIELDS.items()}
     if display:
         for col,val in values.items():
+            source=sources.get(col,"TX1")
+            if source not in available:
+                continue
             old=display.get(col)
             if old is not None:
                 if isinstance(old,list):
@@ -146,5 +156,17 @@ def inspect(raw, display=None):
                 else:
                     old=float(old)
                 if old!=val:
-                    issues.append(col+" 與舊畫面不同")
-    return values,issues
+                    (notes if source in OPTIONAL else issues).append(col+" 與舊畫面不同")
+    return values,issues,notes,covered
+
+
+def assess(raw, display=None, variants=(), scheduled=True):
+    values,issues,notes,covered=inspect(raw,display)
+    if not scheduled:
+        issues.append("日曆待核對")
+    for key in sorted(variants):
+        (notes if key in OPTIONAL else issues).append(key+" 版本衝突")
+    state = ("absent" if not raw else "partial" if any("缺來源" in i for i in issues)
+             else "review" if issues else "ok")
+    return dict(state=state,issues=issues if raw else [],notes=notes,covered=covered,
+                scheduled=scheduled,**values)

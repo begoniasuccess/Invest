@@ -64,10 +64,11 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 </aside>
 <div style="min-width:0">
 <article>
-<details id="dailyPanel"><summary style="cursor:pointer;color:#126b64;font-weight:650">日 K · 原生全日行情與六組附圖</summary>
+<details id="dailyPanel"><summary style="cursor:pointer;color:#126b64;font-weight:650">日 K · 主圖與前三組必收，其餘三組選收</summary>
 <section style="margin-top:12px"><div class="flex"><select aria-label="日 K 年度" id="dailyYear"></select>
-<select aria-label="日 K 狀態" id="dailyFilter"><option value="">全部交易日</option><option value="ok">檢查通過</option><option value="review">待核對</option><option value="partial">缺來源</option><option value="absent">未收</option></select><button id="reloadDaily">更新日 K</button></div>
-<b id="dailyCount" role="status"></b></section>
+<select aria-label="日 K 狀態" id="dailyFilter"><option value="">全部交易日</option><option value="ok">檢查通過</option><option value="review">待核對</option><option value="partial">缺核心來源</option><option value="absent">未收</option></select><button id="reloadDaily">更新日 K</button></div>
+<b id="dailyCount" role="status"></b><div id="dailyCoverage"></div>
+<small>依年度交易日計算。選用覆蓋按收到完整欄位計，包含原始 Null 和全零。選用差異僅備註，不影響核心驗收。</small></section>
 <small id="dailySpans"></small>
 <div style="overflow:auto;max-height:425px"><table id="dailyTable"></table></div>
 <small>顯示首次收到的日線原值。全零、原始 Null、版本差異及日曆異常均保留待查。來源起訖包含零值，不代表全期有效。日期依網站日線標籤。</small>
@@ -430,13 +431,17 @@ function dailyRender(){
  const table=$('dailyTable'),filter=$('dailyFilter').value
  table.replaceChildren()
  const header=table.insertRow()
- for(const h of ['日期','狀態','開','高','低','收','成交量',...allGroups.map(g=>g[0]),'待查原因'])header.append(node('th',h))
- const states={ok:'檢查通過',review:'待核對',partial:'缺來源',absent:'未收'}
+ for(const h of ['日期','狀態','開','高','低','收','成交量',...allGroups.map(g=>g[0]),'核對原因與備註'])header.append(node('th',h))
+ const states={ok:'檢查通過',review:'待核對',partial:'缺核心來源',absent:'未收'}
  $('dailyCount').textContent=Object.entries(states).map(([k,v])=>v+' '+dailyData.filter(r=>r.state===k).length).join(' · ')
+ const days=dailyData.filter(r=>r.scheduled)
+ const rate=n=>days.length?((100*n/days.length).toFixed(1)+'% ('+n+'/'+days.length+')'):'—'
+ $('dailyCoverage').textContent=['核心完整率 '+rate(days.filter(r=>r.state==='ok').length),
+  ...['opmf_acc','opof','iv'].map(k=>sourceNames[k]+'覆蓋 '+rate(days.filter(r=>r.covered.includes(k)).length))].join(' · ')
  for(const r of dailyData){
   if(filter&&filter!==r.state)continue
   const tr=table.insertRow()
-  const note=r.issues.map(i=>i.replace(/^([a-z_]+|TX1) /,(_,k)=>(sourceNames[k]||k)+' ')).join('、')
+  const note=[...r.issues,...r.notes].map(i=>i.replace(/^([a-z_]+|TX1) /,(_,k)=>(sourceNames[k]||k)+' ')).join('、')
   for(const value of [r.day,states[r.state],...[r.o,r.h,r.l,r.c,r.volume].map(fmt),
    ...allGroups.map(([,k,n])=>values(r,k,n).map(fmt).join(' / ')),note])tr.insertCell().textContent=value
   tr.cells[1].className=r.state==='ok'?'stored':r.state

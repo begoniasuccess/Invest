@@ -86,7 +86,8 @@ async function store(key,rows,contested=[]){
 const dailyCounts=Object.fromEntries(keys.map(k=>[k,0]));
 async function storeDaily(key,text){
   const input=JSON.parse(text).bars;
-  if(!Array.isArray(input)||!input.length){log(key,"日線無歷史列");return}
+  if(!Array.isArray(input)){log(key,"日線格式待確認");return}
+  if(!input.length){if(keys.slice(0,4).includes(key))log(key,"日線無歷史列");return}
   const rows=[];
   let invalid=0,open=0;
   for(const bar of input){
