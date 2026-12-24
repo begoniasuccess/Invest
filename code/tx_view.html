@@ -39,6 +39,12 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 .closed{background:#f1f4f7;color:#566575}.review{background:#ede3ff;color:#563493}
 #downloadInfo{overflow-wrap:anywhere;line-height:1.65}
 #gapList{max-width:100%;min-width:0}
+#conflictSearch summary{cursor:pointer;font-weight:650;color:#126b64}
+#conflictSearch section{margin-top:14px}
+#comparison{overflow:auto;max-height:420px;font-variant-numeric:tabular-nums}
+#comparison th{position:sticky;top:0;background:#eaf3f5;color:#254758}
+#comparison td:nth-child(6){font-weight:650;background:#f2f8f7}
+#comparison td:first-child,#comparison th:first-child{text-align:left}
 </style>
 <header><div class="flex"><b>TX-1</b><strong>台指期歷史資料檢閱</strong></div><div class="flex"><small id="sync">正在讀取本機資料庫</small><button id="refresh">更新檢視</button></div></header>
 <div id="error" role="alert"></div>
@@ -63,6 +69,22 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <section class="flex"><label for="gapList">待補清單</label><select id="gapList"></select></section>
 <div id="downloadInfo" role="status"></div>
 <small>台北交易日 · 點日期查看缺段。游標停在最近的缺口，較早的完整日期可先入庫。灰色依本機日曆，紫色需核對。</small>
+</article>
+<article>
+<details id="conflictSearch">
+<summary>衝突資料查詢 · 原值與歷次差異</summary>
+<section>
+<div class="flex"><label>交易日 <select id="conflictDay"></select></label>
+<label>指標 <select id="conflictMetric"></select></label>
+<button id="queryAgain">重新查詢</button></div>
+<small id="queryCount" role="status"></small>
+</section>
+<div id="comparison">
+<table aria-label="衝突欄位差異"><thead><tr><th>行情時間（台北）</th><th>指標</th><th>欄位</th><th>原值</th><th>後來值</th><th>差額</th><th>隔離時間（台北）</th><th>原因</th><th>紀錄 / 版本</th></tr></thead>
+<tbody id="conflictRows"></tbody></table></div>
+<section><small>只列異動欄位。差額＝後來值 − 原值。檔內衝突以檔內首筆為原值。隔離時間是本機記錄時間。</small>
+<nav><button id="prevDiff">上一頁</button><span id="diffPage"></span><button id="nextDiff">下一頁</button></nav></section>
+</details>
 </article>
 <article>
 <section><h2>離線工作佇列</h2><span id="workerStatus" class="tag"></span></section>
@@ -156,6 +178,39 @@ function dayAudit(a){
  }
 }
 let target,preview,calendarDay
+let diffRequest=0,diffPageNo=1
+async function loadDiff(day=$('conflictDay').value,page=1){
+ const request=++diffRequest,indicator=$('conflictMetric').value
+ $('queryCount').textContent='查詢中…'
+ $('conflictRows').replaceChildren()
+ $('prevDiff').disabled=$('nextDiff').disabled=true
+ $('diffPage').textContent=''
+ try{
+  const result=await api('./conflicts?'+new URLSearchParams({day,indicator,page}))
+  if(request!==diffRequest)return
+  $('conflictDay').replaceChildren(...result.days.map(d=>new Option(d==='unknown'?'交易日待確認':d,d)))
+  $('conflictDay').value=result.day
+  $('conflictMetric').replaceChildren(new Option('全部指標',''),...Object.entries(result.indicators).map(([k,v])=>new Option(v,k)))
+  $('conflictMetric').value=indicator
+  $('queryCount').textContent=result.total?'共 '+fmt(result.total)+' 項欄位差異 · 每頁 50 項':'沒有符合條件的欄位差異'
+  diffPageNo=result.page
+  $('diffPage').textContent=result.page+' / '+result.pages
+  $('prevDiff').disabled=result.page<=1
+  $('nextDiff').disabled=result.page>=result.pages
+  for(const r of result.rows){
+   const tr=$('conflictRows').insertRow()
+   const delta=r.delta===null?'—':(Number(r.delta)>0?'+':'')+r.delta
+   for(const value of [clock(r.stamp),r.name,r.field,r.original,r.later,delta,clock(r.at*1000),r.reason,r.id+' / '+r.version])
+    tr.insertCell().textContent=value
+  }
+  $('comparison').scrollTop=0
+ }catch{if(request===diffRequest)$('queryCount').textContent='讀取失敗，請重新查詢。'}
+}
+$('conflictSearch').ontoggle=()=>{if($('conflictSearch').open)loadDiff()}
+$('conflictDay').onchange=$('conflictMetric').onchange=()=>loadDiff()
+$('queryAgain').onclick=()=>loadDiff()
+$('prevDiff').onclick=()=>loadDiff(undefined,diffPageNo-1)
+$('nextDiff').onclick=()=>loadDiff(undefined,diffPageNo+1)
 function downloadCalendar(w){
  const {days=[],items={}}=w.inventory||{}
  const labels={stored:'已入庫',ready:'待入庫',partial:'缺段',absent:'未下載',closed:'休市',review:'待核對'}
@@ -191,6 +246,20 @@ function downloadCalendar(w){
   const r=items[d],saved=stored.get(d)
   info.replaceChildren(node('b',d+' · '+labels[state(d)]+(d===target?' · 續傳位置':'')))
   if(conflicts[d])info.append(node('div',(saved?'已入庫，':'')+fmt(conflicts[d])+' 列已隔離，原值保留，回測前請核對','warn'))
+  if(conflicts[d]){
+   const button=node('button','查看當日衝突')
+   button.onclick=()=>{
+    const box=$('conflictSearch')
+    $('conflictMetric').value=''
+    if(box.open)loadDiff(d)
+    else{
+     $('conflictDay').replaceChildren(new Option(d,d))
+     box.open=true
+    }
+    box.scrollIntoView({block:'start'})
+   }
+   info.append(button)
+  }
   if(saved){
    info.append(node('div',fmt(saved.rows_n)+' 筆 · 原始 Null '+(saved.audit?.nulls?.minutes??'未知')+' 分鐘'))
    const open=node('button','檢視當日圖表')

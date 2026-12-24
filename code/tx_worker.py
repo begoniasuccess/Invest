@@ -271,17 +271,20 @@ def retry(q, reason, now):
     event(q, "retry" if n < len(RETRY) else "blocked", reason)
 
 
-def conflict_days(q, days):
+def conflict_day(stamp, following):
     # A Friday evening and early Saturday belong to the next trading day.
+    local = datetime.fromtimestamp(stamp / 1000, TAIPEI)
+    day, minute = local.date(), local.hour * 60 + local.minute
+    if minute >= 900 or minute < 300:
+        return following.get(day - timedelta(days=int(minute < 300)))
+    return day if 525 <= minute < 825 else None
+
+
+def conflict_days(q, days):
     following = dict(zip(days, days[1:]))
     result = {}
     for stamp, count in q.execute("SELECT stamp,count(*) FROM quarantine GROUP BY stamp"):
-        local = datetime.fromtimestamp(stamp / 1000, TAIPEI)
-        day, minute = local.date(), local.hour * 60 + local.minute
-        if minute >= 900 or minute < 300:
-            day = following.get(day - timedelta(days=int(minute < 300)))
-        elif not 525 <= minute < 825:
-            continue
+        day = conflict_day(stamp, following)
         if day is not None:
             result[str(day)] = result.get(str(day), 0) + count
     return result

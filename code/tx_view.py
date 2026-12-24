@@ -4,10 +4,11 @@ import hashlib
 import sqlite3
 from contextlib import closing
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 from psycopg.rows import dict_row
@@ -54,6 +55,77 @@ def extension_origin():
     directory = str(Path(__file__).resolve().parent / "tx_extension")
     digest = hashlib.sha256(directory.encode("utf-16-le")).hexdigest()[:32]
     return "chrome-extension://" + digest.translate(str.maketrans("0123456789abcdef","abcdefghijklmnop"))
+
+
+def conflict_fields():
+    fields = {("TX1", k): ("TX1", "台指期", label) for k, label in
+              zip(tx_worker.tx.KEYS, ("開盤", "最高", "最低", "收盤", "成交量"))}
+    for key, (name, _, columns) in tx_worker.tx.FIELDS.items():
+        for field in columns.split():
+            fields["iv" if key == "atm" else key, field] = (key, name, field)
+    return fields
+
+
+def query_conflicts(q, day="", indicator="", page=1):
+    fields = conflict_fields()
+    options = {key: name for key, name, _ in fields.values()}
+    options["raw"] = "其他原始欄位"
+    if indicator and indicator not in options:
+        raise HTTPException(400, "未知指標")
+    calendar = [date.fromisoformat(d) for d in tx_worker.get(q, "inventory", {}).get("days", [])]
+    following = dict(zip(calendar, calendar[1:]))
+    stamps = {}
+    for stamp, in q.execute("SELECT DISTINCT stamp FROM quarantine"):
+        trade = tx_worker.conflict_day(stamp, following)
+        stamps[stamp] = str(trade) if trade else "unknown"
+    days = sorted(set(stamps.values()) - {"unknown"}, reverse=True)
+    if "unknown" in stamps.values():
+        days.append("unknown")
+    if day and day not in days:
+        raise HTTPException(400, "該日期無隔離紀錄")
+    day = day or (days[0] if days else "")
+    targets = [t for t, d in stamps.items() if d == day]
+    changes = []
+    if targets:
+        for seq, sha, series, t, reason, old, new, at in q.execute(
+                """SELECT rowid,sha,series,stamp,reason,existing,incoming,at FROM quarantine
+                   WHERE stamp BETWEEN ? AND ? ORDER BY stamp,at,rowid""", (min(targets), max(targets))):
+            if stamps[t] != day:
+                continue
+            versions = [new]
+            if reason == "檔內衝突":
+                versions.extend(r[0] for r in q.execute(
+                    "SELECT payload FROM conflict_extra WHERE sha=? AND series=? AND stamp=? ORDER BY pos",
+                    (sha, series, t)))
+            original = json.loads(old, parse_float=Decimal)
+            for version, value in enumerate(versions, 1):
+                later = json.loads(value, parse_float=Decimal)
+                for col in tx_worker.tx.KEYS:
+                    a, b = original.get(col, "缺欄"), later.get(col, "缺欄")
+                    if a == b:
+                        continue
+                    key, name, label = fields.get((series, col), ("raw", series, col))
+                    if indicator and indicator != key:
+                        continue
+                    numeric = all(isinstance(n, (int, Decimal)) for n in (a, b))
+                    changes.append(dict(id=seq, version=version, stamp=t, at=at, name=name,
+                                        field=label, reason=reason, source=series,
+                                        original="Null" if a is None else str(a),
+                                        later="Null" if b is None else str(b),
+                                        delta=str(Decimal(b)-Decimal(a)) if numeric else None))
+    pages = max(1, (len(changes)+49)//50)
+    page = min(page, pages)
+    return dict(days=days, day=day, indicators=options, page=page, pages=pages,
+                total=len(changes), rows=changes[(page-1)*50:page*50])
+
+
+@app.get("/conflicts")
+def conflicts(day: str = "", indicator: str = "", page: int = Query(1, ge=1)):
+    if not tx_worker.QUEUE.exists():
+        raise HTTPException(503, "尚未建立本機紀錄")
+    with closing(sqlite3.connect(tx_worker.QUEUE.as_uri()+"?mode=ro", uri=True, timeout=2)) as q:
+        q.execute("BEGIN")
+        return query_conflicts(q, day, indicator, page)
 
 
 @app.get("/repair-gaps")

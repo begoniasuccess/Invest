@@ -226,6 +226,26 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(values["TX1"]["close"],1)
             self.assertIsNone(values["iv"]["open"])
 
+    def test_conflict_query(self):
+        from tx_view import query_conflicts
+        t = int(w.datetime(2026,12,18,16,tzinfo=w.TAIPEI).timestamp()*1000)
+        with closing(w.open_queue()) as q:
+            w.put(q,"inventory",dict(days=["2026-12-18","2026-12-21"]))
+            for i in range(51):
+                q.execute("INSERT INTO quarantine VALUES(?,?,?,?,?,?,?)",
+                          ("batch","iv",t+i*60000,"檔內衝突",'{"volume":1.1,"open":null}',
+                           '{"volume":1.3,"open":0,"low":1}',1))
+            q.execute("INSERT INTO conflict_extra VALUES(?,?,?,?,?)",
+                      ("batch","iv",t,0,'{"volume":0.8,"open":null}'))
+            r = query_conflicts(q,"2026-12-21","iv")
+            self.assertEqual((r["total"],len(r["rows"]),r["pages"]), (52,50,2))
+            self.assertEqual([row["delta"] for row in r["rows"][:2]], ["0.2","-0.3"])
+            self.assertEqual(len(query_conflicts(q,indicator="iv",page=2)["rows"]),2)
+            atm = query_conflicts(q,indicator="atm")["rows"][0]
+            self.assertEqual((atm["original"],atm["later"],atm["delta"]),("Null","0",None))
+            self.assertEqual(query_conflicts(q,indicator="raw")["rows"][0]["original"],"缺欄")
+            self.assertEqual(query_conflicts(q,indicator="TX1")["total"],0)
+
     def test_archive_versions(self):
         t = 1700000040000
         path = w.QUEUE.parent / f"invest-tx-1m-{t}.json"
