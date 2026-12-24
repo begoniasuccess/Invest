@@ -82,7 +82,7 @@ chrome.devtools.network.onRequestFinished.addListener(req=>{
   if(req.request.method!=="GET")return;
   let key;
   try{key=source(req.request.url)}catch{return}
-  if(!key)return;
+  if(!key||!activeKeys().includes(key))return;
   if(req.response.status!==200){log(key,"HTTP "+req.response.status);return}
   pending++;
   let timedOut=false;
@@ -128,14 +128,22 @@ chrome.devtools.panels.create("Invest TX","","panel.html",view=>{
   view.onShown.addListener(win=>{
     const el=id=>win.document.getElementById(id);
     bindRepair(el);
+    el("scope").value=coreOnly?"core":"all";
+    el("scope").onchange=()=>{
+      coreOnly=el("scope").value==="core";
+      localStorage.setItem("tx-scope",el("scope").value);
+      dirty=true;
+      autoWake();
+    };
     el("deliver").onclick=flush;
     el("save").onclick=()=>manual(false);
     el("recover").onclick=()=>manual(true);
     dirty=true;
     function update(){
       el("planStatus").textContent=planSummary();
-      el("autoStatus").textContent=autoStatus;
-      el("stats").textContent=keys.map((k,j)=>{
+      el("manualCheck").hidden=coreOnly;
+      el("autoStatus").textContent=coreOnly?"第一階段 · 只收主圖、主散方向、攻擊力道、掛單能量。七組讀圖核對暫停。":autoStatus;
+      el("stats").textContent=activeKeys().map((k,j)=>{
         const s=stats[k];
         return labels[j]+"  "+s.count+(s.count?"  "+localTime(s.lo)+" ～ "+localTime(s.hi):"");
       }).join("\n");

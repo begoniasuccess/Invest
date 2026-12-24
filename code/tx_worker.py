@@ -13,6 +13,7 @@ import tx_offline as tx
 import tx_inbox
 import tx_cleanup
 import tx_intake
+import tx_core
 from tx_quality import TAIPEI
 
 QUEUE = tx.ROOT / "queue.sqlite3"
@@ -284,10 +285,12 @@ def conflict_day(stamp, following):
     return day if 525 <= minute < 825 else None
 
 
-def conflict_days(q, days):
+def conflict_days(q, days, core=False):
     following = dict(zip(days, days[1:]))
     result = {}
-    for stamp, count in q.execute("SELECT stamp,count(*) FROM quarantine GROUP BY stamp"):
+    condition = "WHERE series IN (?,?,?,?)" if core else ""
+    for stamp, count in q.execute("SELECT stamp,count(*) FROM quarantine "+condition+" GROUP BY stamp",
+                                  tx_core.KEYS if core else ()):
         day = conflict_day(stamp, following)
         if day is not None:
             result[str(day)] = result.get(str(day), 0) + count
@@ -372,13 +375,13 @@ def inventory(q, target, covered, full=False):
             items[key] = dict(state="review", previous=str(prev))
             continue
         if sources:
-            items[key] = dict(state="ready" if report["ready"] else "partial", sig=sig,
+            items[key] = dict(core=old.get(key,{}).get("core"),state="ready" if report["ready"] else "partial", sig=sig,
                               previous=str(prev), **report)
     reviews = conflict_days(q, days)
     for key in reviews.keys() & items.keys():
         if items[key]["state"] == "ready":
             items[key] = dict(items[key], state="review", ready=False, sig=None)
-    result = dict(days=[str(d) for d in days if d>=first], items=items, conflicts=reviews)
+    result = dict(days=[str(d) for d in days if d>=first], items=items, conflicts=reviews, core_conflicts=conflict_days(q, days, True))
     put(q, "inventory", result)
     checked = {date.fromisoformat(r[0]) for r in q.execute("SELECT day FROM checks WHERE status='ok'")}
     plan = capture_plan(days, covered & checked, items, upcoming, upcoming_gaps)
@@ -404,7 +407,11 @@ def import_ready(q, target, limit, full):
             reader.autocommit = True
             store_ready(q, index, ready[:limit], batch, reader)
         put(q, "inventory", index)
-    return len(ready)>limit
+    if len(ready)>limit:
+        return True
+    more = tx_core.store_days(q,index,limit-len(ready),connection)
+    put(q, "inventory", index)
+    return more
 
 
 def store_ready(q, index, keys, batch, reader):
@@ -514,7 +521,8 @@ def run(path=None, force=False, full=False, tick=False):
             if tick and state == "need_capture" and stable_backlog(q):
                 event(q, "pending", "本機尚有待匯入或待封存資料")
                 state = "pending"
-            if state in ("need_capture", "pending"):
+            if state in ("need_capture", "pending") or (
+                    state == "blocked" and get(q, "reason") == "續傳日有隔離列，保留原值待核對"):
                 try:
                     more = tx_cleanup.prune(q, connection, int(time.time()), MAX_BYTES, end=date.fromisoformat(get(q, "closed_through")),
                                             revisit=state != "pending")

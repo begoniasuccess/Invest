@@ -17,6 +17,8 @@ const required=[columns,["low","high","open"],["close","volume"],["open","low","
                 ["open","high","low","close"],["low"],["volume","open"]];
 const labels=["主圖","主散方向","攻擊力道","掛單能量","選擇權金流","訂單流","波動率及價平"];
 const keys=[...series];
+let coreOnly=typeof localStorage==="undefined" || localStorage.getItem("tx-scope")!=="all";
+const activeKeys=()=>coreOnly?keys.slice(0,4):keys;
 function collect(target,text,key,warn,onConflict=()=>{},accept=()=>true){
   const rows=JSON.parse(text).bars;
   if(!Array.isArray(rows)||!rows.length)throw Error("沒有分鐘資料");
@@ -75,10 +77,11 @@ function gaps(now=Date.now()){
     for(let i=0;i<limit;){
       const mask=masks[i],a=i++;
       while(i<limit&&masks[i]===mask)i++;
-      if(mask===127)continue;
-      const missing=labels.filter((_,j)=>!(mask&(1<<j)));
+      const full=coreOnly?15:127;
+      if((mask&full)===full)continue;
+      const missing=labels.slice(0,activeKeys().length).filter((_,j)=>!(mask&(1<<j)));
       result.push(localTime(start+a*60000)+" ～ "+localTime(start+(i-1)*60000).slice(11)+
-        " 缺 "+(!mask?"全部":mask===1?"六組附圖":missing.join("、"))+" ("+(i-a)+")");
+        " 缺 "+(!mask?"全部":mask===1?(coreOnly?"三組附圖":"六組附圖"):missing.join("、"))+" ("+(i-a)+")");
     }
   }
   return result;

@@ -186,7 +186,7 @@ async function submitVerified(samples,refs){
     const report=compareRepair(samples,refs,3);
     if(!report.payload)return;
     observed+=3;
-    const parts=keys.flatMap(k=>split(k,report.payload[k].filter(row=>
+    const parts=activeKeys().flatMap(k=>split(k,report.payload[k].filter(row=>
       wanted(autoRanges[k],row.time)&&!recent[k].has(row.time)&&!sentRepairs.has(k+":"+row.time))));
     if(parts.length){
       await saveParts(parts.map(p=>({...p,repair:true})));
@@ -209,6 +209,7 @@ async function autoRun(){
     const at=await evaluateChart("("+chartActivity.toString()+")()");
     if(!at)return;
     if(!await localPlan())throw Error("本機清單無法讀取");
+    if(coreOnly){lastMove=at;return}
     autoStatus="比對本機備份中，正常滑動即可";
     await navigator.locks.request("invest-tx-auto",{ifAvailable:true},async lock=>{
       if(!lock)return;

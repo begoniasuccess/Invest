@@ -13,7 +13,7 @@ import tx_offline as tx
 DAY = 86400
 
 
-def partition(conn, payload, cutoff):
+def partition(conn, payload, cutoff, core_days=()):
     # Check the entire export, including dates outside the original import cursor.
     rows = tx.clean(payload, 2**63 - 1)
     expected = {}
@@ -40,6 +40,13 @@ def partition(conn, payload, cutoff):
               AND c.minute_audit->'check'->>'minutes'='0'
             INTERSECT SELECT stamp FROM tx.indicators WHERE period='1m' AND stamp=ANY(%s)
         """, (stamps, stamps))
+        if core_days:
+            for t, raw in conn.execute("""SELECT stamp,payload FROM tx.core_1m
+                    WHERE stamp=ANY(%s) AND trade_date=ANY(%s::date[])""", (stamps, core_days)):
+                for name, row in raw.items():
+                    if name in expected[t] and expected[t][name] == row:
+                        del expected[t][name]
+                        removed += 1
         stamps = [r[0] for r in eligible]
         if not stamps:
             continue
@@ -77,9 +84,9 @@ def publish(path, payload, unchanged):
         staged.unlink(missing_ok=True)
 
 
-def compact(conn, path, sig, limit, cutoff):
+def compact(conn, path, sig, limit, cutoff, core_days=()):
     data = path.read_bytes()
-    keep, outside, removed = partition(conn, json.loads(data), cutoff)
+    keep, outside, removed = partition(conn, json.loads(data), cutoff, core_days)
     def unchanged():
         return (path.parent.resolve() == path.parent.absolute()
                 and matches(path, sig, limit) and path.read_bytes() == data)
@@ -119,7 +126,7 @@ def prune(q, connect, now, limit, *, end=None, revisit=True):
         return False
     q.execute("""CREATE TABLE IF NOT EXISTS cleanup(
         name TEXT PRIMARY KEY, signature TEXT, checked INTEGER, result TEXT, bytes INTEGER)""")
-    last_import = (q.execute("SELECT max(at) FROM events WHERE status='ok'").fetchone()[0] or 0) if revisit else 0
+    last_import = (q.execute("SELECT max(at) FROM events WHERE status IN ('ok','core_ok')").fetchone()[0] or 0) if revisit else 0
     eligible = {name: sig for name, sig in q.execute("""
         SELECT d.name,d.signature FROM deliveries d LEFT JOIN cleanup c
         ON d.name=c.name AND d.signature=c.signature
@@ -129,6 +136,9 @@ def prune(q, connect, now, limit, *, end=None, revisit=True):
         ORDER BY c.checked NULLS FIRST,d.at,d.name""", (last_import, now-DAY))}
     if not eligible:
         return False
+    inventory = q.execute("SELECT v FROM state WHERE k='inventory'").fetchone()
+    core_days = [day for day, item in json.loads(inventory[0])["items"].items()
+                 if item.get("core") == "stored"] if inventory else []
     present = {p.name for p in folder.glob('invest-tx-1m-*.json')}
     budget = 32*1024*1024
     count = 0
@@ -150,7 +160,7 @@ def prune(q, connect, now, limit, *, end=None, revisit=True):
                 if conn is None:
                     conn = stack.enter_context(connect())
                     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-                result, new_sig, size = compact(conn, path, sig, limit, cutoff)
+                result, new_sig, size = compact(conn, path, sig, limit, cutoff, core_days)
                 if sig != new_sig:
                     q.execute("UPDATE deliveries SET signature=? WHERE name=? AND signature=?",
                               (new_sig, name, sig))

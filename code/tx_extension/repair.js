@@ -218,7 +218,7 @@ function bindRepair(el){
     if(!approved||send.disabled||stopped)return;
     send.disabled=test.disabled=true;
     try{
-      const parts=keys.flatMap(k=>split(k,approved[k]));
+      const parts=activeKeys().flatMap(k=>split(k,approved[k]));
       if(parts.some(part=>part.rows.some(row=>Object.keys(row).some(k=>k!=="time"&&!columns.includes(k)))))
         throw Error("備份包含無關欄位");
       await saveParts(parts);

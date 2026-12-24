@@ -7,6 +7,7 @@ small,output{display:block;margin:10px 0;color:#bedbe1}output{color:#94ead9}
 </style>
 <h2>TX-1 · 1 分 K</h2>
 <small>先開 F12 再移動圖表。只收開啟後收到的分鐘回應，包含畫面外已載入的資料。日期為台北時間。</small>
+<label>收集範圍 <select id="scope"><option value="core">第一階段 · 主圖＋三個附圖</option><option value="all">完整七組 · 補其他附圖</option></select></label>
 <p id="status"></p><output id="notice"></output>
 <button id="deliver">立即送出／重試</button>
 <button id="save">另存待送首批</button>
@@ -16,7 +17,7 @@ small,output{display:block;margin:10px 0;color:#bedbe1}output{color:#94ead9}
 <small>依本機清單過濾已備妥的分鐘與來源，不追蹤已備妥列的後續改值。計數為去重前有效列，實際入庫請看 Dashboard。</small>
 <h3>自動補缺</h3><output id="autoStatus">等待本機缺段清單</output>
 <small>正常向歷史方向平移即可。僅處理已收到的 API，無法取得的分鐘仍列為待補。Dashboard 未開時一般自動下載照常運作。</small>
-<details><summary>手動核對（選用）</summary>
+<details id="manualCheck"><summary>手動核對（選用）</summary>
 <small>僅檢查畫面中央連續分鐘，保持滑鼠在面板上。核對本次 F12 及本機近期備份（各版最多掃約 12 萬筆）。每分鐘七組只核對圖表對應的 20 欄。缺 API 或縮寫不符均不送出。一般自動下載仍獨立運作。</small>
 <label><input type="checkbox" id="deepRepair">本次深查備份（各版最多約 500 萬筆，只查本機）</label><br>
 <select id="samples"><option>3</option><option>5</option><option>10</option></select> 分鐘

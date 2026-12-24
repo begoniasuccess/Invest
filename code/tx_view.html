@@ -51,7 +51,7 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <main>
 <aside>
 <div>
-<section><h2>回補進度</h2><span class="tag">1 分 K 優先</span></section>
+<section><h2>七組回補進度</h2><span class="tag">1 分 K 優先</span></section>
 <div id="stats"></div><p><small>依交易日由新往舊。天數僅計已登錄的交易日，不推估未查證的完成率。</small></p>
 <div id="daily"></div>
 </div>
@@ -63,7 +63,7 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 </aside>
 <div style="min-width:0">
 <article>
-<section class="flex"><h2>下載進度日曆</h2><select id="downloadMonth" aria-label="選取月份"></select></section>
+<section class="flex"><h2>下載進度日曆</h2><select id="coverageScope" aria-label="驗收範圍"><option value="core">第一階段 · 主圖＋三個附圖</option><option value="all">完整七組</option></select><select id="downloadMonth" aria-label="選取月份"></select></section>
 <p id="downloadStats"></p>
 <div id="downloadGrid"></div>
 <section class="flex"><label for="gapList">待補清單</label><select id="gapList"></select></section>
@@ -139,7 +139,8 @@ const $=id=>document.getElementById(id), fmt=n=>n==null?'—':n.toLocaleString('
 const clock=t=>new Date(new Date(t).getTime()+28800000).toISOString().slice(0,16).replace('T',' ')
 const node=(tag,s,cls='')=>{let n=document.createElement(tag);n.textContent=s;n.className=cls;return n}
 function stat(id,k,v){let row=node('div','','stat');row.append(node('span',k),node('b',v));$(id).append(row)}
-const groups=[['主散方向','direction',3],['攻擊力道','attack',2],['掛單能量','orders',3],['選擇權金流','money',4],['選擇權訂單流','flow',1],['隱含波動率','iv',1],['價平時間價值','atm',1]]
+const allGroups=[['主散方向','direction',3],['攻擊力道','attack',2],['掛單能量','orders',3],['選擇權金流','money',4],['選擇權訂單流','flow',1],['隱含波動率','iv',1],['價平時間價值','atm',1]]
+let groups=allGroups
 const colors=['#06776b','#bf4d29','#3169c2','#904eaa']
 const values=(r,k,n)=>Array.from({length:n},(_,i)=>n===1?r[k]:r[k]?.[i])
 let dates=[],all=[],filtered=[],view=[],session='all',selected=0,seq=0
@@ -212,13 +213,16 @@ $('queryAgain').onclick=()=>loadDiff()
 $('prevDiff').onclick=()=>loadDiff(undefined,diffPageNo-1)
 $('nextDiff').onclick=()=>loadDiff(undefined,diffPageNo+1)
 function downloadCalendar(w){
+ const core=$('coverageScope').value==='core'
+ $('coverageScope').onchange=()=>downloadCalendar(w)
  const {days=[],items={}}=w.inventory||{}
+ const coreKeys=['TX1','bs_indicator_acc','bs_indicator','trade_info']
  const labels={stored:'已入庫',ready:'待入庫',partial:'缺段',absent:'未下載',closed:'休市',review:'待核對'}
  const stored=new Map(dates.map(d=>[d.trade_date,d]))
  const known=new Set([...days,...stored.keys()])
  const flagged=new Set((w.issues||[]).map(i=>i.day))
- const conflicts=w.inventory?.conflicts||{}
- const state=d=>flagged.has(d)||conflicts[d]&&items[d]?.state!=="partial"?'review':stored.has(d)?'stored':items[d]?.state||
+ const conflicts=(core?w.inventory?.core_conflicts:w.inventory?.conflicts)||{}
+ const state=d=>flagged.has(d)||conflicts[d]&&items[d]?.state!=="partial"?'review':stored.has(d)?'stored':(core?items[d]?.core:items[d]?.state)||
    (known.has(d)?'absent':!days.length||d<days[0]||d>days.at(-1)?null:'closed')
  const ordered=[...known].sort().reverse()
  if(!ordered.length)return
@@ -244,7 +248,7 @@ function downloadCalendar(w){
    b.onclick=()=>render(key);grid.append(b)
   }
   const r=items[d],saved=stored.get(d)
-  info.replaceChildren(node('b',d+' · '+labels[state(d)]+(d===target?' · 續傳位置':'')))
+  info.replaceChildren(node('b',d+' · '+labels[state(d)]+(d===target?' · 七組續傳位置':'')))
   if(conflicts[d])info.append(node('div',(saved?'已入庫，':'')+fmt(conflicts[d])+' 列已隔離，原值保留，回測前請核對','warn'))
   if(conflicts[d]){
    const button=node('button','查看當日衝突')
@@ -260,21 +264,28 @@ function downloadCalendar(w){
    }
    info.append(button)
   }
+  if(core&&r?.core==='stored'){
+   info.append(node('div','第一階段已入庫 · 夜盤 840 ／ 日盤 300 · 其他附圖另計'))
+   const open=node('button','檢視四組資料')
+   open.onclick=()=>{$('day').value=d;loadDay();$('day').scrollIntoView({block:'center'})}
+   info.append(open)
+   return
+  }
   if(saved){
    info.append(node('div',fmt(saved.rows_n)+' 筆 · 原始 Null '+(saved.audit?.nulls?.minutes??'未知')+' 分鐘'))
    const open=node('button','檢視當日圖表')
    open.onclick=()=>{$('day').value=d;loadDay();$('day').scrollIntoView({block:'center'})}
    info.append(open)
   }else if(r?.gaps){
-   info.append(node('div','七組齊全 · 夜盤 '+r.night+'/840 · 日盤 '+r.day+'/300'))
+   if(!core)info.append(node('div','七組齊全 · 夜盤 '+r.night+'/840 · 日盤 '+r.day+'/300'))
    const names={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opmf_acc:'選擇權金流',opof:'訂單流',iv:'隱含波動率及價平時間價值'}
    const groups=new Map()
-   for(const [key,g] of Object.entries(r.gaps))if(g.count){
+   for(const [key,g] of Object.entries(r.gaps))if(g.count&&(!core||coreKeys.includes(key))){
     const text='缺 '+g.count+' 分鐘 · '+g.ranges.map(([a,b])=>clock(a)+' ～ '+clock(b)).join('、')
     groups.set(text,[...(groups.get(text)||[]),names[key]||key])
    }
    for(const [txt,keys] of groups)info.append(node('div',keys.join('、')+' '+txt))
-   if(!groups.size&&!r.ready)info.append(node('div','請核對必要欄位及原始數值'))
+   if(!groups.size&&!r.ready&&state(d)==='review')info.append(node('div','請核對必要欄位及原始數值'))
   }else if(state(d)==='review')info.append(node('div','交易時段或資料一致性待核對'))
  }
  selector.onchange=()=>render(ordered.find(d=>d.startsWith(selector.value)))
@@ -311,7 +322,7 @@ function showWorker(w){
  $('conflicts').hidden=!batch.isolated_total
  if(batch.files){
   box.append(node('small',when(batch.session)+' ～ '+when(batch.latest)+' · 間隔 30 分鐘另計 · '+batch.files+' 份'),
-   node('p','補齊 '+fmt(batch.filled)+' 分鐘 · 全新齊備 '+fmt(batch.fresh)+' 分鐘 · 入庫讀回 '+batch.verified+' 天'),
+   node('p','補齊 '+fmt(batch.filled)+' 分鐘 · 全新齊備 '+fmt(batch.fresh)+' 分鐘 · 七組入庫讀回 '+batch.verified+' 天'),
    node('div','新增 '+fmt(batch.added)+' 來源列 · 略過重複 '+fmt(batch.duplicates)+' 列 · 隔離 '+fmt(batch.conflicts)+' 列'),
    node('small','補齊指從部分來源湊齊七組。全新齊備含原本整分鐘缺漏及未收盤日。入庫讀回只確認與快取一致，隔離日期仍須核對。'))
   box.append(node('div','本機封存已讀回 '+fmt(w.archive_progress?.rows||0)+' / '+fmt(batch.isolated_total)+
@@ -334,7 +345,7 @@ function showWorker(w){
  $('monthSummary').textContent=month?.expected?month.name+' 已驗證 '+month.days.filter(d=>covered.has(d)).length+
    ' / '+month.expected+' 個交易日（依本機日曆）':''
  const stale=w.target!==target
- $('workerStatus').textContent=stale?'等待同步':label(w.status)
+ $('workerStatus').textContent=stale?'等待同步':w.status==='blocked'&&w.reason?.startsWith('續傳日有隔離列')?'七組待核對 · 四組可續收':label(w.status)
  const summary=$('workerSummary'),log=$('workerLog')
  summary.replaceChildren();log.replaceChildren()
  const live=w.unclosed
@@ -415,7 +426,7 @@ async function refresh(){
  $('calendarSync').textContent=cal?'交易日曆檢查 '+clock(cal[0])+
    (cal[2]?' · '+cal[2]:'')+(cal[1].length?' · 待核對 '+cal[1].join('、'):'')+
    (cal[3]?.length?' · 最近排除休市日 '+cal[3].join('、'):''):'交易日曆尚無同步紀錄或暫時無法讀取'
- $('target').textContent='待補 '+target
+ $('target').textContent='七組待補 '+target
  qualitySummary()
  $('stats').replaceChildren(node('b',fmt(dates.length),'big'),node('span','個交易日'))
  stat('stats','已入庫分鐘',fmt(m.rows_n));stat('stats','最新',m.newest||'—');stat('stats','最早',m.oldest||'—')
@@ -430,7 +441,9 @@ async function refresh(){
  stat('runs',(r.period==='1m'?'1 分 ':'日 K ')+r.target,status)
  $('runs').append(node('small',clock(r.started_at)))
  }
- $('day').replaceChildren(...dates.map(r=>new Option(r.trade_date+(d.worker?.inventory?.conflicts?.[r.trade_date]?' · 衝突待核對':'')+(r.audit&&Object.keys(kinds).some(k=>r.audit[k].minutes)?' · 有紀錄':''),r.trade_date)))
+ const extras=Object.entries(d.worker?.inventory?.items||{}).filter(([,i])=>i.core==='stored')
+ dates=dates.concat(extras.map(([trade_date])=>({trade_date,core:true,rows_n:1140}))).sort((a,b)=>b.trade_date.localeCompare(a.trade_date))
+ $('day').replaceChildren(...dates.map(r=>new Option(r.trade_date+(r.core?' · 第一階段':'')+(!r.core&&d.worker?.inventory?.conflicts?.[r.trade_date]?' · 衝突待核對':'')+(r.audit&&Object.keys(kinds).some(k=>r.audit[k].minutes)?' · 有紀錄':''),r.trade_date)))
  if(dates.some(r=>r.trade_date===old))$('day').value=old
  $('sync').textContent='檢視更新 '+clock(Date.now())
  await loadDay(old===$('day').value)
@@ -440,16 +453,19 @@ async function loadDay(keep=false){
  const id=++seq,day=$('day').value
  if(!day)return
  try{
- const data=await api('./minute?day='+day)
+ const core=dates.find(r=>r.trade_date===day)?.core
+ const data=await api('./minute?day='+day+(core?'&core=true':''))
  if(id!==seq)return
  all=data
+ groups=core?allGroups.slice(0,3):allGroups
  const ix=$('day').selectedIndex
  $('newer').disabled=ix<=0;$('older').disabled=ix===dates.length-1
  const count=s=>all.filter(r=>r.session===s).length
  $('counts').textContent='1 分 K　夜盤 '+count('night')+'　日盤 '+count('day')+'　合計 '+fmt(all.length)+' 筆'
  const warnings=[]
- dayAudit(dates[ix].audit)
- if(!dates[ix].audit)for(let [name,k,n] of groups){
+ if(core)$('dayAudit').textContent='第一階段四組已讀回。其他附圖尚未納入，原始 Null 保留。'
+ else dayAudit(dates[ix].audit)
+ if(!core&&!dates[ix].audit)for(let [name,k,n] of groups){
  let missing=all.filter(r=>values(r,k,n).some(x=>x==null))
  if(missing.length)warnings.push(name+' 空值待查 '+missing.length+' 筆（首筆 '+clock(missing[0].stamp).slice(11)+'）')
  }
@@ -472,8 +488,8 @@ function filter(keep=false){
 const canvas=$('chart'),ctx=canvas.getContext('2d')
 let left,step
 function draw(){
- const w=canvas.clientWidth,h=645,dpr=window.devicePixelRatio||1
- canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
+ const w=canvas.clientWidth,h=groups.length===3?393:645,dpr=window.devicePixelRatio||1
+ canvas.style.height=h+"px";canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
  ctx.font='12px system-ui';ctx.fillStyle='#496177'
  $('detail').replaceChildren();$('legend').replaceChildren()
  if(!view.length){ctx.fillText('此時段沒有資料',15,40);return}

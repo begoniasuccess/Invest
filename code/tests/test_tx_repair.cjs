@@ -6,6 +6,7 @@ for(const f of ["capture","queue","repair"]){
   if(f==="queue")source=source.split("const queueDB")[0];
   vm.runInContext(source,ctx);
 }
+vm.runInContext("coreOnly=false",ctx);
 const check=ctx.compareRepair;
 const start=Date.parse("2025-04-01T23:59:00+08:00");
 const fields=vm.runInContext("required",ctx),keys=vm.runInContext("keys",ctx);

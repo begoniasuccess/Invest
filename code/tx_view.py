@@ -215,8 +215,21 @@ async def offline(request: Request, day: date):
 
 
 @app.get("/minute")
-def minute(day: date):
+def minute(day: date, core: bool = False):
     with connect() as c:
+        if core:
+            rows = c.execute("SELECT stamp, session, payload FROM tx.core_1m "
+                             "WHERE trade_date=%s ORDER BY stamp", (day,)).fetchall()
+            if len(rows) != 1140:
+                raise HTTPException(409, "第一階段筆數待核對")
+            for row in rows:
+                raw = row.pop("payload")
+                row.update(zip(("o","h","l","c","volume"),
+                               (raw["TX1"][k] for k in tx_worker.tx.KEYS)))
+                for key in tx_worker.tx_core.KEYS[1:]:
+                    _, name, fields = tx_worker.tx.FIELDS[key]
+                    row[name] = [raw[key][k] for k in fields.split()]
+            return rows
         rows = c.execute("""
             SELECT stamp, session, o,h,l,c,volume,direction,attack,orders,money,flow,iv,atm
             FROM tx.bars LEFT JOIN tx.indicators USING(period,stamp)

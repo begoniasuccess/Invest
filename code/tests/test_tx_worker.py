@@ -117,6 +117,34 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(plan["gaps"]["TX1"][0][0],t)
         self.assertEqual(w.capture_plan(days,set(),{})["sessions"],[])
 
+    def test_core_cleanup(self):
+        t = 1700000040000
+        raw = dict(time=t,open=1)
+        payload = {k:[] for k in w.tx.NAMES}
+        payload["trade_info"]=[raw]
+        payload["iv"]=[raw]
+        with patch.object(w, "connection") as conn:
+            conn.execute.side_effect = [[],[(t,{"trade_info":raw})]]
+            keep, _, removed = w.tx_cleanup.partition(conn,payload,t,["2023-11-15"])
+            self.assertEqual(removed,1)
+            self.assertEqual(keep["iv"],[raw])
+
+    def test_core_coverage(self):
+        windows = w.tx.sessions(date(2026,12,21),date(2026,12,18))
+        sources = {(t,k):dict(time=t,open=2,high=3,low=1,close=1,volume=0)
+                   for t in w.tx.expected_minutes(windows) for k in w.tx_core.KEYS}
+        raw = sources[min(w.tx.expected_minutes(windows)), "trade_info"]
+        raw["low"] = None
+        self.assertEqual(len(w.tx_core.records(windows,sources)),1140)
+        del raw["low"]
+        with self.assertRaises(ValueError):
+            w.tx_core.records(windows,sources)
+        items = {k:dict(gaps={n:dict(count=int(n=="iv")) for n in w.tx.NAMES})
+                 for k in ("a","b","c","d")}
+        items["d"]["gaps"]["TX1"]["count"]=1
+        self.assertEqual(w.tx_core.classify(items,{"b":1},{"c"}),["a"])
+        self.assertEqual([v["core"] for v in items.values()],["ready","review","stored","partial"])
+
     def test_timer_backlog(self):
         folder = w.tx_inbox.FOLDER
         folder.mkdir()
