@@ -214,6 +214,19 @@ async def offline(request: Request, day: date):
         raise HTTPException(409, str(exc) or "匯入格式錯誤") from None
 
 
+@app.get("/chart-days")
+def chart_days():
+    with connect() as c:
+        rows = c.execute("""SELECT trade_date, rows_n, to_jsonb(c)->'minute_audit' AS audit
+            FROM tx.coverage c WHERE period='1m'""").fetchall()
+        if c.execute("SELECT to_regclass('tx.core_1m') AS t").fetchone()["t"]:
+            full = {r["trade_date"] for r in rows}
+            rows.extend(dict(trade_date=r["trade_date"], rows_n=1140, core=True)
+                        for r in c.execute("""SELECT trade_date FROM tx.core_1m
+                            GROUP BY trade_date HAVING count(*)=1140""") if r["trade_date"] not in full)
+    return sorted(rows, key=lambda r: r["trade_date"], reverse=True)
+
+
 @app.get("/minute")
 def minute(day: date, core: bool = False):
     with connect() as c:

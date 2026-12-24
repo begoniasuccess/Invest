@@ -183,9 +183,11 @@ async def index(request: Request):
     )
 
 
+@app.get("/tx-chips/chart", response_class=HTMLResponse)
 @app.get("/tx-chips", response_class=HTMLResponse)
 async def tx_chips_page(request: Request):
-    return templates.TemplateResponse(request=request, name="tx_chips.html", context={})
+    return templates.TemplateResponse(request=request, name="tx_chips.html",
+                                      context={"chart": request.url.path.endswith("/chart")})
 
 
 @app.get("/distribution", response_class=HTMLResponse)

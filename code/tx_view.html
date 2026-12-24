@@ -46,8 +46,13 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 #comparison td:nth-child(6){font-weight:650;background:#f2f8f7}
 #comparison td:first-child,#comparison th:first-child{text-align:left}
 #dailyTable th{position:sticky;top:0;background:#eaf3f5}#dailyTable td:first-child{position:sticky;left:0;background:white}
+body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only){display:none}
+.charts main{display:block}
+#period{width:82px}
+#scales{gap:5px}
+#scales button{padding:4px 10px}
 </style>
-<header><div class="flex"><b>TX-1</b><strong>台指期歷史資料檢閱</strong></div><div class="flex"><small id="sync">正在讀取本機資料庫</small><button id="refresh">更新檢視</button></div></header>
+<header><div class="flex"><b>TX-1</b><strong>台指期下載進度</strong></div><div class="flex"><small id="sync">正在讀取本機資料庫</small><button id="refresh">更新檢視</button></div></header>
 <div id="error" role="alert"></div>
 <main>
 <aside>
@@ -133,20 +138,27 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 <button id="preview">檢查快取與檔案</button><button id="commit" disabled>確認入庫</button></p>
 <div role="status" id="result" style="overflow-wrap:anywhere"></div>
 </article>
-<article>
+<article class="chart-only">
 <section><div class="flex"><h2>交易日</h2><button id="older" title="較早一日">‹</button><select id="day" aria-label="已入庫交易日"></select><button id="newer" title="較新一日">›</button></div>
 <nav id="sessions"><button class="active" data-s="all">全日</button><button data-s="night">夜盤</button><button data-s="day">日盤</button></nav></section>
-<section><small id="counts"></small><div class="flex"><select id="span" aria-label="顯示範圍"><option value="0">全部分鐘</option><option value="240">240 分鐘</option><option value="120">120 分鐘</option><option value="60">60 分鐘</option></select><button id="latest">最新入庫日</button></div></section>
+<section><div class="flex"><nav id="scales" aria-label="常用分 K"></nav>
+<label>自訂 <input id="period" type="number" min="1" max="840" step="1" required value="3"> 分 K</label></div>
+<b id="barCount" class="tag"></b></section>
+<section><small id="counts"></small><div class="flex"><select id="span" aria-label="顯示範圍"><option value="0">全部 K 棒</option><option value="240">240 分鐘</option><option value="120">120 分鐘</option><option value="60">60 分鐘</option></select><button id="latest">最新入庫日</button></div></section>
 <div id="dayAudit" aria-live="polite"></div>
 <p id="warning"></p>
 <div id="legend"></div>
-<div id="plot"><canvas id="chart" tabindex="0" aria-label="一分 K 與七個副圖，左右鍵移動游標"></canvas><div id="tip" hidden></div></div>
+<div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="tip" hidden></div></div>
 <input id="range" type="range" aria-label="移動時間範圍" min="0" value="0" hidden>
-<footer>滑鼠移動或點選查看原值，左右鍵逐分鐘移動。各副圖獨立縮放，線色順序對應圖例。虛線標示跨盤或時間中斷，空值不補零。</footer>
+<footer>各盤自開盤起分組，成交量加總，尾棒可短於設定。附圖取每棒末分鐘原值，未驗證與期天原生多分 K 相同。缺分鐘的整棒略過，虛線標示跨盤或中斷，空值不補零。左右鍵逐棒移動。</footer>
 </article>
-<article><section><h2>分鐘明細</h2><small>游標前後各兩筆 · 時間為台北時間</small></section><div id="detail"></div></article>
+<article class="chart-only"><section><h2>K 棒明細</h2><small>游標前後各兩筆 · 時間為台北時間</small></section><div id="detail"></div></article>
 </div></main>
 <script>
+const params=new URLSearchParams(location.search),charts=params.get('page')==='chart'
+document.body.classList.toggle('charts',charts)
+if(charts)document.querySelector('header strong').textContent='台指期指標圖表'
+function openChart(day){window.top.location.href='/tx-chips/chart?day='+encodeURIComponent(day)}
 const $=id=>document.getElementById(id), fmt=n=>n==null?'—':n.toLocaleString('en-US',{maximumFractionDigits:9})
 const clock=t=>new Date(new Date(t).getTime()+28800000).toISOString().slice(0,16).replace('T',' ')
 const node=(tag,s,cls='')=>{let n=document.createElement(tag);n.textContent=s;n.className=cls;return n}
@@ -170,7 +182,7 @@ function qualitySummary(){
  $('issues').replaceChildren()
  for(const r of checked.filter(r=>Object.keys(kinds).some(k=>r.audit[k].minutes)).slice(0,8)){
   const btn=node('button',r.trade_date)
-  btn.onclick=()=>{$('day').value=r.trade_date;loadDay();$('day').scrollIntoView({block:'center'})}
+  btn.onclick=()=>openChart(r.trade_date)
   $('issues').append(btn)
  }
 }
@@ -279,14 +291,14 @@ function downloadCalendar(w){
   if(core&&r?.core==='stored'){
    info.append(node('div','第一階段已入庫 · 夜盤 840 ／ 日盤 300 · 其他附圖另計'))
    const open=node('button','檢視四組資料')
-   open.onclick=()=>{$('day').value=d;loadDay();$('day').scrollIntoView({block:'center'})}
+   open.onclick=()=>openChart(d)
    info.append(open)
    return
   }
   if(saved){
    info.append(node('div',fmt(saved.rows_n)+' 筆 · 原始 Null '+(saved.audit?.nulls?.minutes??'未知')+' 分鐘'))
    const open=node('button','檢視當日圖表')
-   open.onclick=()=>{$('day').value=d;loadDay();$('day').scrollIntoView({block:'center'})}
+   open.onclick=()=>openChart(d)
    info.append(open)
   }else if(r?.gaps){
    if(!core)info.append(node('div','七組齊全 · 夜盤 '+r.night+'/840 · 日盤 '+r.day+'/300'))
@@ -418,7 +430,7 @@ async function offline(commit){
   const state=r.committed?'已入庫':r.ready?'可入庫':'未齊全，保留進度'
   $('result').textContent=[day,state,'七來源齊全　夜盤 '+r.night+'/840　日盤 '+r.day+'/300',
    ...Object.entries(kinds).map(([k,label])=>label+' '+r.audit[k].minutes+' 分鐘')].join('　')
-  if(r.committed){$('batch').value='';await refresh();$('day').value=day;await loadDay()}
+  if(r.committed){$('batch').value='';await refresh()}
   else if(day===target){preview=r;$('commit').disabled=!r.ready}
  }catch(e){$('result').textContent=e instanceof SyntaxError?'請選擇有效的 Invest TX JSON':e.message}
  finally{$('preview').disabled=$('batch').disabled=false}
@@ -465,7 +477,6 @@ $('dailyFilter').onchange=dailyRender
 async function refresh(){
  try{
  const d=await api('./progress'),m=d.progress.find(r=>r.period==='1m'),daily=d.progress.find(r=>r.period==='1d')
- const old=$('day').value
  dates=d.dates
  if(target!==m.before_or_on)invalidate()
  target=m.before_or_on
@@ -492,12 +503,18 @@ async function refresh(){
  stat('runs',(r.period==='1m'?'1 分 ':'日 K ')+r.target,status)
  $('runs').append(node('small',clock(r.started_at)))
  }
- const extras=Object.entries(d.worker?.inventory?.items||{}).filter(([,i])=>i.core==='stored')
- dates=dates.concat(extras.map(([trade_date])=>({trade_date,core:true,rows_n:1140}))).sort((a,b)=>b.trade_date.localeCompare(a.trade_date))
- $('day').replaceChildren(...dates.map(r=>new Option(r.trade_date+(r.core?' · 第一階段':'')+(!r.core&&d.worker?.inventory?.conflicts?.[r.trade_date]?' · 衝突待核對':'')+(r.audit&&Object.keys(kinds).some(k=>r.audit[k].minutes)?' · 有紀錄':''),r.trade_date)))
- if(dates.some(r=>r.trade_date===old))$('day').value=old
  $('sync').textContent='檢視更新 '+clock(Date.now())
- await loadDay(old===$('day').value)
+ }catch{fail()}
+}
+async function chartRefresh(){
+ try{
+  dates=await api('./chart-days')
+  const old=$('day').value||params.get('day')
+  $('day').replaceChildren(...dates.map(r=>new Option(r.trade_date+(r.core?' · 第一階段':''),r.trade_date)))
+  $('sync').textContent='檢視更新 '+clock(Date.now())
+  if(!dates.length){$('error').textContent='尚無已入庫的分鐘資料';return}
+  if(dates.some(r=>r.trade_date===old))$('day').value=old
+  await loadDay()
  }catch{fail()}
 }
 async function loadDay(keep=false){
@@ -527,9 +544,40 @@ async function loadDay(keep=false){
  $('error').textContent='';filter(keep)
  }catch{if(id===seq){all=[];filter();fail()}}
 }
+// Aggregate only contiguous minutes, anchored to the local session open.
+function aggregate(rows,n){
+ const buckets=new Map(),bars=[]
+ for(const r of rows){
+  const night=r.session==='night',duration=night?840:300
+  const minute=r.stamp/60000
+  const offset=(minute+480-(night?900:525)+1440)%1440
+  if(!Number.isInteger(offset)||offset>=duration)continue
+  const start=(minute-offset%n)*60000
+  if(!buckets.has(start))buckets.set(start,{size:Math.min(n,duration-offset+offset%n),items:[]})
+  buckets.get(start).items.push(r)
+ }
+ for(const [stamp,{size,items}] of buckets){
+  if(items.length!==size||items.some((r,i)=>r.stamp!==stamp+i*60000))continue
+  const last=items.at(-1)
+  bars.push({...last,stamp,end:last.stamp,o:items[0].o,h:Math.max(...items.map(r=>r.h)),
+   l:Math.min(...items.map(r=>r.l)),volume:items.some(r=>r.volume==null)?null:items.reduce((v,r)=>v+r.volume,0)})
+ }
+ return bars
+}
+const barTime=r=>clock(r.stamp)+(r.end===r.stamp?'':' ～ '+clock(r.end).slice(11))
+let period=3
+function setPeriod(n){
+ period=n
+ $('period').value=n
+ for(const b of $('scales').children)b.classList.toggle('active',+b.value===n)
+ try{localStorage.setItem('tx-chart-minutes',String(n))}catch{}
+ filter()
+}
 function filter(keep=false){
- filtered=all.filter(r=>session==='all'||r.session===session)
- let size=+$('span').value||filtered.length,max=Math.max(0,filtered.length-size)
+ const rows=all.filter(r=>session==='all'||r.session===session)
+ filtered=aggregate(rows,period)
+ $('barCount').textContent=period+' 分 K · '+filtered.length+' 根'
+ let size=Math.ceil(+$('span').value/period)||filtered.length,max=Math.max(0,filtered.length-size)
  $('range').max=max;$('range').hidden=!max
  if(!keep)$('range').value=max
  view=filtered.slice(+$('range').value,+$('range').value+size)
@@ -548,7 +596,7 @@ function draw(){
  const x=i=>left+(i+.5)*step,cur=view[selected]
  const line=(a,b,c,d,color)=>{ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke()}
  const text=(s,a,b,c='#597182')=>{ctx.fillStyle=c;ctx.fillText(s,a,b)}
- const split=i=>i&&(view[i].session!==view[i-1].session||view[i].stamp-view[i-1].stamp!==60000)
+ const split=i=>i&&(view[i].session!==view[i-1].session||view[i].stamp-view[i-1].end!==60000)
  const scale=(nums,top,height)=>{
  let low=Math.min(...nums),high=Math.max(...nums)
  if(high===low){high+=1;low-=1}
@@ -587,17 +635,17 @@ function draw(){
  }
  })
  line(x(selected),0,x(selected),620,'#263f5e88')
- let ticks=Math.max(1,Math.floor((w-80)/126))
+ let ticks=Math.min(view.length-1,Math.max(1,Math.floor((w-80)/126)))
  for(let j=0;j<=ticks;j++){
- let i=Math.round(j*(view.length-1)/ticks)
- text(clock(view[i].stamp).slice(5),Math.max(0,Math.min(w-95,x(i)-40)),639)
+ let i=Math.round(j*(view.length-1)/(ticks||1))
+ text(clock(view[i].stamp).slice(5),Math.max(0,Math.min(w-95,x(i)-40)),h-6)
  }
- $('legend').append(node('b',clock(cur.stamp)+' '+(cur.session==='day'?'日盤':'夜盤')),node('span','　開 '+fmt(cur.o)+'　高 '+fmt(cur.h)+'　低 '+fmt(cur.l)+'　收 '+fmt(cur.c)+'　量 '+fmt(cur.volume)))
+ $('legend').append(node('b',barTime(cur)+' '+(cur.session==='day'?'日盤':'夜盤')),node('span','　開 '+fmt(cur.o)+'　高 '+fmt(cur.h)+'　低 '+fmt(cur.l)+'　收 '+fmt(cur.c)+'　量 '+fmt(cur.volume)))
  let table=document.createElement('table'),head=table.insertRow()
  for(let label of ['時間','收盤','量',...groups.map(g=>g[0])])head.append(node('th',label))
  view.slice(Math.max(0,selected-2),selected+3).forEach(r=>{
  let tr=table.insertRow();if(r===cur)tr.style.background='#e1f4ef'
- for(let s of [clock(r.stamp).slice(5),fmt(r.c),fmt(r.volume),...groups.map(([,k,n])=>values(r,k,n).map(fmt).join(' / '))])tr.insertCell().textContent=s
+ for(let s of [barTime(r).slice(5),fmt(r.c),fmt(r.volume),...groups.map(([,k,n])=>values(r,k,n).map(fmt).join(' / '))])tr.insertCell().textContent=s
  })
  $('detail').append(table)
 }
@@ -607,7 +655,7 @@ function point(e){
  selected=Math.max(0,Math.min(view.length-1,Math.floor((px-left)/step)))
  draw()
  let tip=$('tip'),r=view[selected]
- tip.textContent=[clock(r.stamp),...groups.map(([label,k,n])=>label+'  '+values(r,k,n).map(fmt).join(' / '))].join('\n')
+ tip.textContent=[barTime(r),...groups.map(([label,k,n])=>label+'  '+values(r,k,n).map(fmt).join(' / '))].join('\n')
  tip.hidden=false;tip.style.left=px>canvas.clientWidth/2?'6px':'';tip.style.right=px<=canvas.clientWidth/2?'6px':''
 }
 canvas.onpointermove=point;canvas.onclick=point;canvas.onpointerleave=()=>$('tip').hidden=true
@@ -627,5 +675,18 @@ function change(i){$('day').selectedIndex=i;loadDay()}
 $('older').onclick=()=>change($('day').selectedIndex+1)
 $('newer').onclick=()=>change($('day').selectedIndex-1)
 $('latest').onclick=()=>change(0)
-$('refresh').onclick=refresh;window.onresize=draw;refresh();setInterval(refresh,60000)
+if(charts){
+ for(const n of [1,3,5,10,15,30,60]){
+  const b=node('button',n+' 分')
+  b.value=n;b.onclick=()=>setPeriod(n);$('scales').append(b)
+ }
+ const input=$('period')
+ input.onchange=()=>{if(input.reportValidity())setPeriod(+input.value);else input.value=period}
+ input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
+ try{const n=Number(localStorage.getItem('tx-chart-minutes'));if(Number.isInteger(n)&&n>=1&&n<=840)period=n}catch{}
+ setPeriod(period)
+ $('refresh').onclick=chartRefresh;window.onresize=draw;chartRefresh()
+}else{
+ $('refresh').onclick=refresh;refresh();setInterval(refresh,60000)
+}
 </script></html>
