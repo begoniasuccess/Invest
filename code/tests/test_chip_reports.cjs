@@ -11,11 +11,12 @@ assert.throws(()=>decode('{"bars":[{"time":123}]}'));
 assert.equal(new Set(reports).size,10);
 let active=reports[0], receive, success=false, sent;
 const saved={};
-const ctx=vm.createContext({URL,Blob,atob,TextEncoder,crypto:require("node:crypto").webcrypto,chrome:{
+let callback;
+const ctx=vm.createContext({setTimeout(fn){callback=fn},clearTimeout(){callback=null},navigator:{locks:{request:(_,fn)=>fn()}},fetch:async()=>({ok:true,json:async()=>[]}),URL,Blob,atob,TextEncoder,crypto:require("node:crypto").webcrypto,chrome:{
  storage:{local:{get:async()=>saved,set:async rows=>Object.assign(saved,rows)}},
  devtools:{inspectedWindow:{eval:(expr,cb)=>cb({name:active,since:1000})},
  panels:{create(){}},network:{onRequestFinished:{addListener(fn){receive=fn}}}},
- runtime:{async sendMessage(msg){sent=JSON.parse(await (await fetch(msg.url)).text());return success}}
+ runtime:{getURL:s=>s,async sendMessage(msg){sent=JSON.parse(await (await fetch(msg.url)).text());return success}}
 }});
 vm.runInContext(read("format.js"),ctx);
 vm.runInContext(read("capture.js"),ctx);
@@ -30,7 +31,7 @@ function feed(value,link=path,start=2000){
  for(const report of reports){active=report;await feed(1);await feed(1)}
  assert.equal(run("batches.size"),1);
  active=reports[0];await feed(2);await feed(3,path.replace("Fri","Wed"));
- const send=()=>run("send(reports[0],batches.get(reports[0]))");
+ const send=()=>run("drain(reports[0])");
  await send();
  assert.equal(run("batches.size"),1);
  assert.equal(sent.series.length,2);
@@ -46,9 +47,27 @@ function feed(value,link=path,start=2000){
  assert.equal(source(path.replace("1D","60")),undefined);
  await feed(2,hour);await feed(2,url+"TXAM-1");
  assert.equal(run("batches.size"),3);
- await run("send(reports[9],batches.get(reports[9]))");
+ await run("drain(reports[9])");
  assert.equal(sent.period,"60");
- await run("send(reports[7],batches.get(reports[7]))");
+ await run("drain(reports[7])");
  assert.equal(sent.period,"1D");
- console.log("OK shared data, hourly and daily partitions, resolution, stale, duplicates, conflicts, nulls, failed and completed downloads");
+ await callback();
+ assert.equal(sent.period,"1D");
+ assert.equal(run("batches.size"),0);
+ await run("enqueue(reports[7],'TXAM-1',Array.from({length:4201},(_,i)=>({time:1704067200000+i*86400000,open:5})))");
+ run("batches.clear()");
+ for(const count of [2000,2000,201]){
+   await callback();
+   assert.equal(sent.series[0].bars.length,count);
+ }
+ assert.equal(run("batches.size"),0);
+ assert.equal(run("completed"),4207);
+ success=false;
+ await feed(7);
+ for(let i=0;i<3;i++)await callback();
+ assert.equal(callback,null);
+ assert.equal(run("batches.size"),1);
+ success=true;await send();
+ assert.equal(run("batches.size"),0);
+ console.log("OK automatic batches, restart, capped retry, shared data, hourly and daily partitions, resolution, stale, duplicates, conflicts, nulls, failed and completed downloads");
 })().catch(e=>{console.error(e);process.exitCode=1});

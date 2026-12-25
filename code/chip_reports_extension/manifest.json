@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Invest 籌碼日報",
-  "version": "1.1.0",
-  "description": "在籌碼日報頁被動接收日線與 60 分 K，共用來源合併，依報告分開匯出至本機。",
+  "version": "1.2.0",
+  "description": "在籌碼日報頁被動接收日線與 60 分 K，共用來源合併，依報告自動分批下載至本機。",
   "permissions": ["downloads","storage"],
   "devtools_page": "devtools.html",
   "background": {"service_worker": "download.js"}

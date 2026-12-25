@@ -59,7 +59,7 @@ def rows(data, report):
             yield period, symbol, t, values
 
 
-def sync(root=ROOT):
+def sync(root=ROOT, *, paths=None):
     result = dict(files=0, added=0, errors=[])
     with connect() as conn:
         conn.execute("""CREATE SCHEMA IF NOT EXISTS chip_reports;
@@ -71,7 +71,7 @@ def sync(root=ROOT):
               PRIMARY KEY(period,symbol,stamp,val))""")
 
         known = {r[0] for r in conn.execute("SELECT digest FROM chip_reports.files")}
-        for path in sorted(root.glob("*/*.json")):
+        for path in (sorted(root.glob("*/*.json")) if paths is None else paths):
             name = path.parent.name
             if name not in REPORTS or not path.resolve().is_relative_to(root.resolve()):
                 continue

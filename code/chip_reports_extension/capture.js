@@ -5,7 +5,13 @@ let ui, active="", note="", skipped=0, pending=0;
 function bucket(symbol,url,name){
   if(symbol==="TXAM-1")return reports[new URL(url).searchParams.get("resolution")==="60"?9:7];
   if(symbol.startsWith("TXAM-1#options_oi|"))return reports[0];
-  return name;
+  const id=symbol.split("#")[1]||"";
+  if(id==="iv")return reports[2];
+  if(id.startsWith("foreigner_")||id==="temperature")return reports[3];
+  if(id.startsWith("large_trader_"))return reports[4];
+  if(id.startsWith("retail_"))return reports[5];
+  if(id.startsWith("stock_moving_average_stats|"))return reports[6];
+  return null;
 }
 const labels=new Map([[reports[0],"買賣方熱度共用（含價平和）"],[reports[7],"日盤日 K 共用（振幅、壓盤）"],[reports[9],"高低檔及 MA · 60 分 K"]]);
 async function signature(period,symbol,bar){
@@ -41,7 +47,7 @@ function context(){
 function render(){
   if(!ui)return;
   ui.getElementById("status").textContent=(active?"監看中 · "+active:"請開啟期天籌碼日報，再按確認")+
-    " ｜ 處理中 "+pending+" ｜ 略過異常或跨頁 "+skipped;
+    " ｜ 處理中 "+pending+" ｜ 略過異常或跨頁 "+skipped+" ｜ 本次下載 "+completed+" 筆 ｜ 略過重複 "+omitted+" 筆";
   ui.getElementById("notice").textContent=note;
   const list=ui.getElementById("reports");
   list.replaceChildren();
@@ -50,8 +56,8 @@ function render(){
     const button=ui.createElement("button");
     title.textContent=labels.get(name)||name;
     button.disabled=busy.has(name)||!!pending;
-    button.textContent="匯出這份日報";
-    button.onclick=()=>send(name,groups);
+    button.textContent=failures?"立即重試":"立即下載";
+    button.onclick=()=>drain(name);
     head.append(title,button); box.append(head);
     for(const [symbol,items] of groups){
       const times=[...new Set(Array.from(items.values(),b=>b.time))].sort((a,b)=>a-b);
@@ -68,30 +74,98 @@ function render(){
   }
   if(!batches.size)list.textContent="尚無待匯出的資料";
 }
-async function send(report,groups){
-  if(busy.has(report)||pending)return;
-  busy.add(report);
-  const snapshot=pack(report,groups);
-  const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot)],{type:"application/json"}));
-  note="下載中，請保持 F12 開啟";render();
+const LIMIT=2000;
+let timer, first=0, failures=0, omitted=0, completed=0;
+const locked=fn=>navigator.locks.request("invest-chips-download",fn);
+const seed=(async()=>{
   try{
-    const ok=await chrome.runtime.sendMessage({report,url,stamp:snapshot.exportedAt});
-    if(!ok)throw Error();
-    const saved={};
-    for(const {symbol,bars} of snapshot.series){
-      const items=groups.get(symbol);
-      for(const {seenAt,...bar} of bars){
-        if(chrome.storage)saved[await signature(snapshot.period,symbol,bar)]=1;
-        items.delete(JSON.stringify(bar));
-      }
-      if(!items.size)groups.delete(symbol);
-    }
-    if(!groups.size)batches.delete(report);
-    if(chrome.storage)await chrome.storage.local.set(saved).catch(()=>{skipped++});
-    note=report+" 已下載至 Invest-Chips-Reports／"+report;
-  }catch{note="下載未確認，暫存已保留，請檢查 Chrome 下載紀錄"}
-  finally{URL.revokeObjectURL(url);busy.delete(report);render()}
+    const res=await fetch(chrome.runtime.getURL("local-index.json"));
+    if(res.ok)return new Set(await res.json());
+  }catch{/* Optional bootstrap for already imported versions. */}
+  return new Set();
+})();
+function schedule(delay=3500){
+  clearTimeout(timer);
+  if(failures>=3)return;
+  if(!first)first=Date.now();
+  timer=setTimeout(()=>drain(),Math.min(delay,Math.max(0,first+20000-Date.now())));
 }
+function append(key,item){
+  const {report,symbol,bar}=item;
+  if(!batches.has(report))batches.set(report,new Map());
+  const groups=batches.get(report);
+  if(!groups.has(symbol))groups.set(symbol,new Map());
+  groups.get(symbol).set(key,bar);
+}
+async function restore(){
+  const saved=await chrome.storage.local.get(null);
+  batches.clear();
+  for(const [key,item] of Object.entries(saved)){
+    if(item?.queued===1&&reports.includes(item.report))append(key,item);
+  }
+  render();
+}
+async function enqueue(report,symbol,rows){
+  const period=report===reports[9]?"60":"1D";
+  const keys=await Promise.all(rows.map(bar=>signature(period,symbol,bar)));
+  const known=await seed;
+  await locked(async()=>{
+    const saved=await chrome.storage.local.get(keys), changes={};
+    rows.forEach((bar,i)=>{
+      const key=keys[i];
+      if(known.has(key)||saved[key]||changes[key]){omitted++;return}
+      changes[key]={queued:1,report,symbol,bar:{...bar,seenAt:Date.now()}};
+    });
+    if(!Object.keys(changes).length){note="內容已入列或已下載，略過";return}
+    await chrome.storage.local.set(changes);
+    for(const [key,item] of Object.entries(changes))append(key,item);
+    note="已保存，等待自動分批下載";
+    schedule();
+  });
+}
+async function drain(preferred){
+  clearTimeout(timer);
+  first=0;
+  if(preferred)failures=0;
+  if(failures>=3)return;
+  try{
+    await locked(async()=>{
+      await restore();
+      const report=batches.has(preferred)?preferred:batches.keys().next().value;
+      if(!report)return;
+      const groups=new Map(), done={};
+      let count=0;
+      for(const [symbol,items] of batches.get(report)){
+        const part=new Map();
+        for(const [key,row] of items){
+          part.set(key,row);done[key]=1;
+          if(++count>=LIMIT)break;
+        }
+        groups.set(symbol,part);
+        if(count>=LIMIT)break;
+      }
+      busy.add(report);
+      const snapshot=pack(report,groups);
+      const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot)],{type:"application/json"}));
+      note="自動下載中，請保持 F12 開啟";render();
+      try{
+        const ok=await chrome.runtime.sendMessage({report,url,stamp:snapshot.exportedAt});
+        if(!ok)throw Error();
+        await chrome.storage.local.set(done);
+        completed+=count;
+        failures=0;
+        note=(labels.get(report)||report)+" 已儲存 "+count+" 筆，等待本機匯入";
+        await restore();
+      }finally{URL.revokeObjectURL(url);busy.delete(report)}
+    });
+    if(batches.size)schedule(1800);
+  }catch{
+    failures++;
+    note=failures>=3?"已暫停，請檢查下載權限並按立即重試":"下載未確認，保留待送列，稍後重試";
+    schedule(10000*failures);
+  }finally{render()}
+}
+locked(restore).then(()=>{if(batches.size)schedule()}).catch(()=>{note="無法讀取本機佇列";render()});
 chrome.devtools.network.onRequestFinished.addListener(async req=>{
   if(req.request.method!=="GET")return;
   const symbol=source(req.request.url);
@@ -109,16 +183,9 @@ chrome.devtools.network.onRequestFinished.addListener(async req=>{
     if(after?.name!==state.name||after.since!==state.since)throw Error();
     if(!rows.length){note="本次未收到歷史列";return}
     const name=bucket(symbol,req.request.url,state.name);
-    if(chrome.storage){
-      const keys=await Promise.all(rows.map(b=>signature(name===reports[9]?"60":"1D",symbol,b)));
-      const saved=await chrome.storage.local.get(keys);
-      for(let i=keys.length-1;i>=0;i--)if(saved[keys[i]])rows.splice(i,1);
-      if(!rows.length){note="相同內容已下載，略過";return}
-    }
-    if(!batches.has(name))batches.set(name,new Map());
-    const groups=batches.get(name);
-    if(!groups.has(symbol))groups.set(symbol,new Map());
-    merge(groups.get(symbol),rows,Date.now());
+    if(!name)throw Error();
+    try{await enqueue(name,symbol,rows)}
+    catch{skipped++;note="本機暫存寫入失敗，請檢查可用空間"}
   }catch{skipped++;note="已略過未確認回應。請等報告載入完，再往歷史方向平移。"}
   finally{pending--;render()}
 });
