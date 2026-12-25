@@ -3,8 +3,9 @@ const reports = ["選擇權賣方熱度","選擇權買方熱度","選擇權價�
 function source(url) {
   const u=new URL(url), q=u.searchParams;
   if(u.origin!=="https://tv-signalr.cht.futures-ai.com" || u.pathname!=="/history" ||
-     !["D","1D"].includes(q.get("resolution")) || q.getAll("symbol").length!==1) return;
+     q.getAll("resolution").length!==1 || !["D","1D","60"].includes(q.get("resolution")) || q.getAll("symbol").length!==1) return;
   const symbol=q.get("symbol");
+  if(q.get("resolution")==="60" && symbol!=="TXAM-1")return;
   if(/^TXAM-1(?:#[a-zA-Z0-9_-]{1,64}(?:\|[a-zA-Z0-9_]+@[a-zA-Z0-9_.-]+)*)?$/.test(symbol) &&
       symbol.length<=200 && !/cookie|token|secret|password|authorization/i.test(symbol)) return symbol;
 }
@@ -32,7 +33,7 @@ function merge(series, rows, seenAt){
 }
 function pack(report, groups){
   if(!reports.includes(report))throw Error();
-  return {schema:"invest.chips.v1",report,period:"1D",exportedAt:Date.now(),
+  return {schema:"invest.chips.v1",report,period:report===reports[9]?"60":"1D",exportedAt:Date.now(),
     series:Array.from(groups,([symbol,items])=>({symbol,bars:[...items.values()].sort((a,b)=>a.time-b.time)}))};
 }
 if(typeof module!=="undefined")module.exports={reports,source,decode,merge,pack};

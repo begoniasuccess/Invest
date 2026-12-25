@@ -44,6 +44,7 @@ from dashboard.next_day_session_service import (
 from dashboard.raw_service import PAGE_SIZES, RAW_REPORTS, TAIWAN_RAW_REPORTS, US_RAW_REPORTS, export_raw_report, load_raw_report
 from dashboard.report_updater import get_report_update_status, get_update_catalog, start_report_update
 from dashboard.updater import update_price_data
+from dashboard.chips import router as chips_router
 from tx_view import app as tx_view_app
 
 
@@ -59,6 +60,7 @@ app = FastAPI(
 )
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
 app.mount("/tx-data", tx_view_app, name="tx_data")
+app.include_router(chips_router)
 app.include_router(paper_trade_router)
 app.include_router(journal_router)
 app.include_router(journal_media_router)

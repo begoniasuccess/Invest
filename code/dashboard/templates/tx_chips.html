@@ -31,6 +31,7 @@
       <nav class="tx-tabs" aria-label="台指期籌碼">
         <a href="/tx-chips" {% if not chart %}aria-current="page"{% endif %}>下載進度</a>
         <a href="/tx-chips/chart" {% if chart %}aria-current="page"{% endif %}>指標圖表</a>
+        <a href="/tx-chips/reports">籌碼日報</a>
       </nav>
       <iframe id="tx-frame" title="台指期籌碼" src="/tx-data/{% if chart %}?page=chart&amp;day={{ request.query_params.get('day','')|urlencode }}{% endif %}"></iframe>
     </main>

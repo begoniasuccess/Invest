@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>籌碼日報 · Invest Dashboard</title>
+<style>
+*{box-sizing:border-box}body{background:#eff3f6;color:#183248;font:14px system-ui;margin:0}
+main{max-width:1460px;margin:auto;padding:0 3vw 3rem}nav,header,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{border-bottom:1px solid #cad5dc;padding:16px 0;gap:22px}a{color:#476077;text-decoration:none}
+strong{color:#007967}h1{font-size:22px;margin:18px auto 18px 0}button,input,select{font:inherit;padding:7px;border:1px solid #c7d5df;border-radius:6px;color:inherit;background:white}
+button,select{cursor:pointer}button:hover,#sync{color:white;background:#007967}button:disabled{opacity:.6}
+#status{color:#91510b}#legend{position:sticky;top:0;background:#173549;color:white;padding:10px;z-index:1;border-radius:7px}
+article{background:white;margin:8px 0;padding:10px 12px;border-radius:8px}
+canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
+small{color:#516a80}span{margin-left:12px;white-space:nowrap}#range{flex:1;min-width:100px;accent-color:#007967}
+</style>
+<main>
+<nav><a href="/">Invest Dashboard</a><a href="/tx-chips">下載進度</a><a href="/tx-chips/chart">指標圖表</a><strong>籌碼日報</strong></nav>
+<header><h1>台指期 · 日盤</h1><select id="report" aria-label="報表"></select>
+<select id="avg" aria-label="均線"><option value="5">5 日均線</option><option value="20" selected>20 日均線</option><option value="60">60 日均線</option></select>
+<button id="sync">匯入本機下載檔</button></header>
+<section><input type="date" id="start" aria-label="起日">至<input type="date" id="end" aria-label="迄日">
+<button id="minus">縮小</button><button id="plus">放大</button><button id="all">全部</button>
+<input type="range" id="range" min="0" aria-label="平移"></section>
+<p id="status" role="status"></p><p id="info"></p><div id="legend"></div>
+<div id="charts"></div>
+<small>僅讀取本機 PostgreSQL。拖曳滑桿平移，移動游標同步查值。空白代表缺資料、衝突或樣本不足。日期為行情標籤，非發布時間。</small>
+</main>
+<script src="/static/chips.js"></script>
+</html>
