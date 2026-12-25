@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Invest 籌碼日報",
+  "version": "1.0.0",
+  "description": "在籌碼日報頁被動接收日線資料，依報告分開匯出至本機。",
+  "permissions": ["downloads"],
+  "devtools_page": "devtools.html",
+  "background": {"service_worker": "download.js"}
+}
