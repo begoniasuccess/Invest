@@ -214,6 +214,12 @@ async def offline(request: Request, day: date):
         raise HTTPException(409, str(exc) or "匯入格式錯誤") from None
 
 
+@app.get("/experiments")
+def experiments():
+    from tx_3m_track import dashboard
+    return dashboard()
+
+
 @app.get("/chart-days")
 def chart_days():
     with connect() as c:

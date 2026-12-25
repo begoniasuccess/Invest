@@ -69,6 +69,13 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 </aside>
 <div style="min-width:0">
 <article>
+<section><h2>TX-3M · 移動停利比較</h2><span class="tag">日盤 3 分 K · 來回成本 4 點</span></section>
+<p id="experimentStatus" role="status">讀取本機追蹤結果…</p>
+<div id="experiments" style="overflow:auto"></div>
+<small>樣本外自 2026/12/24 起，僅統計已入庫交易日。三版共用 V1.0 進場，浮盈達 200 點後改用各版回撤距離。差額對照 V1.0，最大回撤按平倉後淨值計算。</small>
+<details><summary>近期樣本外交易（最多 30 筆）</summary><div id="expTrades" style="overflow:auto"></div></details>
+</article>
+<article>
 <details id="dailyPanel"><summary style="cursor:pointer;color:#126b64;font-weight:650">日 K · 主圖與前三組必收，其餘三組選收</summary>
 <section style="margin-top:12px"><div class="flex"><select aria-label="日 K 年度" id="dailyYear"></select>
 <select aria-label="日 K 狀態" id="dailyFilter"><option value="">全部交易日</option><option value="ok">檢查通過</option><option value="review">待核對</option><option value="partial">缺核心來源</option><option value="absent">未收</option></select><button id="reloadDaily">更新日 K</button></div>
@@ -474,7 +481,39 @@ async function loadDaily(){
 $('dailyPanel').ontoggle=()=>{if($('dailyPanel').open)loadDaily()}
 $('dailyYear').onchange=$('reloadDaily').onclick=loadDaily
 $('dailyFilter').onchange=dailyRender
+async function loadExperiments(){
+ const status=$('experimentStatus')
+ try{
+  const d=await api('./experiments')
+  status.textContent=d.error?'追蹤異常，以下為上次結果 · '+d.error:
+    (d.days?'已追蹤 '+d.days+' 天，最新 '+d.last:'等待新資料')+' · '+(d.checked?.slice(0,16).replace('T',' ')||'等待首次檢查')
+  function table(id,headers){
+   const t=node('table','')
+   $(id).replaceChildren(t)
+   const head=t.insertRow()
+   for(const h of headers)head.append(node('th',h))
+   return cells=>{
+    const tr=t.insertRow()
+    for(const cell of cells)tr.insertCell().textContent=cell
+   }
+  }
+  const row=table('experiments',['範圍','版本','回撤距離','筆數','淨勝率','每筆淨點數','淨損益','最大回撤','差額','損益改變筆數'])
+  const versions={'V1.0':60,'V1.1-A':30,'V1.1-B':20}
+  for(const [label,group] of [['樣本外',d.live],['歷史基準',d.history]]){
+   if(!group)continue
+   for(const [v,gap] of Object.entries(versions)){
+    const r=group[v],n=r.count
+    row([label,v,gap,n,...(n?[(100*r.wins/n).toFixed(1)+'%',(r.net/n).toFixed(2),fmt(r.net),
+     fmt(r.dd),fmt(r.net-group['V1.0'].net),r.changed]:Array(6).fill('—'))])
+   }
+  }
+  const trade=table('expTrades',['日期','策略','進場','方向','60 點 · 出場 / 淨點','30 點','20 點'])
+  for(const r of d.recent)trade([r.day,r.strategy,r.entry_time,r.side===1?'多':'空',
+   ...Object.keys(versions).map(v=>r.results[v].exit_time+' / '+fmt(r.results[v].net))])
+ }catch{status.textContent='追蹤結果讀取失敗，請檢查離線排程'}
+}
 async function refresh(){
+ loadExperiments()
  try{
  const d=await api('./progress'),m=d.progress.find(r=>r.period==='1m'),daily=d.progress.find(r=>r.period==='1d')
  dates=d.dates

@@ -32,10 +32,15 @@ def due(now):
 
 
 if __name__ == "__main__":
+    status = 0
     if "--startup" in sys.argv or due(time.time()):
         interpreter = Path(sys.executable).with_name("python.exe")
         result = subprocess.run([str(interpreter), "-B", str(CODE / "tx_worker.py"), "--tick"],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
                                 cwd=CODE, timeout=240)
-        sys.exit(result.returncode)
+        status = result.returncode
+    # Manual imports can arrive even when the inbox worker is idle.
+    from tx_3m_track import update
+    update()
+    sys.exit(status)
