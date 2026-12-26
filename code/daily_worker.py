@@ -3,7 +3,7 @@ import json
 import subprocess
 import sys
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
@@ -71,6 +71,54 @@ def status():
     raise TimeoutError()
 
 
+def register(today):
+    """Fill gaps since local scheduling began, plus the next trading day."""
+    from common.trading_calendar import TX_CLOSED
+    # TWSE holidaySchedule, year 116. Include settlement-only weekdays.
+    closed = set(TX_CLOSED) | {date(2027, m, d) for m, d in (
+        (1, 1), (3, 1), (4, 5), (4, 6), (4, 30), (6, 9), (9, 15),
+        (9, 28), (10, 11), (10, 25), (12, 24), (12, 31)
+    )} | {date(2027, 2, d) for d in range(2, 11)}
+    day = date(2026, 12, 21)
+    while day.year <= 2027:
+        path = ROOT / "sessions" / f"{day}.json"
+        if day.weekday() < 5 and day not in closed:
+            if not path.exists() and log.summary(day)[0].get("holiday", {}).get("state") != "skip":
+                check()
+                save(path, {"day": str(day)})
+            if day > today and path.exists():
+                return
+        day += timedelta(days=1)
+    if today.year > 2027:
+        raise ValueError("Calendar expired")
+
+
+def isolate_limit(job, claim, stamp):
+    """Keep exhausted claims for inspection without blocking future sessions."""
+    ident = job.get("dispatch_id")
+    work = claim.get("work")
+    if not ident or ident != claim.get("dispatch_id") or not work or job.get("pending_marks"):
+        return
+    finished = set(job["completed"] + job["skipped"])
+    for key, names in work.items():
+        check()
+        path = ROOT / "receipts" / (key + ".json")
+        old = read(path)
+        done = set(old.get("completed", [])) | (finished & set(names))
+        limited = bool(set(names) - done)
+        save(path, dict(old, completed=sorted(done), limited=limited, after=0,
+                        at=stamp.isoformat(), failure=job["retry"]))
+        if limited:
+            day, task = key.rsplit("-", 1)
+            log.record(day, task, "failed", "本機重試已達上限，請檢查 " + job["retry"]["module"])
+    check()
+    folder = ROOT / "failed" / uuid4().hex
+    save(folder / "active.json", claim)
+    if read(JOB) == job:
+        JOB.rename(folder / JOB.name)
+        (ROOT / "active.json").unlink(missing_ok=True)
+
+
 def plan(stamp):
     # Only exchange-confirmed dates. Collate missing modules across dates once.
     work = {}
@@ -91,7 +139,9 @@ def plan(stamp):
                 continue
             receipt = read(ROOT / "receipts" / (key + ".json"))
             missing = [m for m in modules if m not in receipt.get("completed", [])]
-            if receipt.get("limited") or receipt.get("after", 0) > stamp.timestamp():
+            if receipt.get("limited"):
+                continue
+            if receipt.get("after", 0) > stamp.timestamp():
                 blocked.update(missing)
                 continue
             if missing:
@@ -112,6 +162,7 @@ def missing(day, task, *modules):
     old = read(path)
     if old.get("limited") or not set(modules) <= set(old.get("completed", [])):
         return
+    old.pop("audited", None)
     counts = old.setdefault("attempts", {})
     for name in modules:
         counts[name] = counts.get(name, 0) + 1
@@ -126,11 +177,14 @@ def missing(day, task, *modules):
 
 def brief(stamp):
     due = {}
-    for row in log.history(stamp.date()):
-        day = row["day"]
-        if day < date(2026, 12, 14) or row["holiday"]:
+    days = {row["day"] for row in log.history(stamp.date())}
+    days.update(date.fromisoformat(p.stem) for p in ROOT.glob("sessions/*.json"))
+    for day in sorted(days, reverse=True):
+        if day < date(2026, 12, 14) or day > stamp.date():
             continue
         latest, _ = log.summary(day)
+        if latest.get("holiday", {}).get("state") == "skip":
+            continue
         if not latest and not (ROOT / "sessions" / f"{day}.json").exists():
             continue
         gaps = []
@@ -164,6 +218,7 @@ def tick(stamp):
     retry = job.get("retry") or {}
     if retry:
         if retry["next_at"] is None:
+            isolate_limit(job, read(ROOT / "active.json"), stamp)
             return "retry_limit"
         if retry["next_at"] > stamp.timestamp():
             return "cooldown"
@@ -209,7 +264,10 @@ def tick(stamp):
     if result["step"] in ("paused", "cooldown", "retry_limit", "failed", "idle"):
         return result["step"]
     save(active, {"work": work, "dispatch_id": dispatch_id, "started_at": result.get("started_at")})
+    deadline = time.monotonic() + 3600
     while True:
+        if time.monotonic() > deadline:
+            return "timeout"
         state = request()
         if not state.get("automatic") or state.get("started_at") != result.get("started_at"):
             return "busy"
@@ -222,12 +280,81 @@ def tick(stamp):
     return "completed"
 
 
+def query(path):
+    check()
+    url = BASE.removesuffix("report-update/") + path
+    with build_opener(ProxyHandler({}), LocalOnly()).open(url, timeout=30) as stream:
+        return json.load(stream)
+
+
+def gaps(day, task):
+    period = f"start_date={day}&end_date={day}"
+
+    def row(path):
+        rows = query(path + period)["rows"]
+        return next((r for r in rows if str(r.get("日期", r.get("date")))[:10] == day), {})
+
+    tx = row("raw-data?report=futures&")
+    if task == "night":
+        fields = ("夜盤開", "夜盤收", "夜盤高", "夜盤低", "夜盤走勢", "夜盤轉折支撐", "夜盤轉折壓力")
+        return PAIR if any(tx.get(k) in (None, "") for k in fields) else []
+    stock = row("raw-data?report=taiex&")
+    result = []
+    if stock.get("買超_融資_億") is None or stock.get("收盤價") is None:
+        result.append("taiex_report")
+    if row("margin-maintenance?").get("margin_maintenance") is None:
+        result.append("tw_margin_maintenance")
+    if tx.get("日盤收") is None:
+        result.append("futures_report")
+    for market, name, close, cutoff in (
+        ("taiex", "taiex_kbar", stock.get("收盤價"), "13:30"),
+        ("tx_day", "futures_kbar", tx.get("日盤收"), "13:29"),
+    ):
+        bars = query(f"kline?market={market}&interval=1m&" + period)["bars"]
+        end = datetime.fromtimestamp(bars[-1]["time"], log.TZ) if bars else None
+        if not end or str(end.date()) != day or end.strftime("%H:%M") < cutoff or (
+                close is not None and bars[-1]["close"] != close):
+            result.append(name)
+    return result
+
+
+def audit_one():
+    # Bound catch-up cost. Never re-query accepted receipts on idle polls.
+    for path in sorted(ROOT.glob("receipts/*.json")):
+        day, task = path.stem.rsplit("-", 1)
+        receipt = read(path)
+        required = MARKET if task == "market" else US + PAIR
+        if receipt.get("limited") or receipt.get("audited") or not set(required) <= set(receipt["completed"]):
+            continue
+        if log.summary(date.fromisoformat(day))[0].get(task, {}).get("state") in ("done", "skip"):
+            continue
+        if status()["running"]:
+            return
+        absent = gaps(day, task)
+        check()
+        if absent:
+            missing(day, task, *absent)
+            limited = read(path).get("limited")
+            log.record(day, task, "failed" if limited else "pending",
+                       ("已達重試上限 " if limited else "待補 ") + ", ".join(absent))
+        else:
+            if task == "market":
+                log.record(day, task, "done", "日線、分 K 末筆及融資已回讀")
+            else:
+                log.record(day, task, "pending", "夜盤已回讀，美股交易日待手動日報核對")
+            save(path, dict(receipt, audited=True))
+        return
+
+
 def main():
     check()
     stamp = log.now()
     start = time.monotonic()
     try:
+        register(stamp.date())
         step = tick(stamp)
+        if step in ("completed", "recovered", "idle") and not JOB.exists():
+            audit_one()
     except Exception as error:
         step = "error:" + type(error).__name__
     check()

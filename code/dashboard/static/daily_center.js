@@ -49,9 +49,8 @@ function render(data){
   if(!events.length) el("events").textContent="這天還沒有回報紀錄";
   el("local").textContent="本機資料更新 • "+(local.running?"執行中 "+local.completed_modules.length+" / "+local.total_modules:
     data.failed?"更新失敗，請查看資料更新中心":local.finished_at?"已結束 "+time(local.finished_at):"本次啟動後尚無紀錄");
-  const queued=data.queued??history.some(h=>h.day===today&&h.queued);
-  el("go").disabled=local.running||queued||hour<6;
-  el("go").textContent=queued?"等待排程核對":"核對最近到期工作";
+  el("go").disabled=local.running||hour<6;
+  el("go").textContent=local.running?"行情更新中":"一鍵補抓行情";
   el("days").replaceChildren(...history.map(h=>{
     const due=h.gaps.filter(name=>!dueNote(keys.find(k=>tasks[k]===name),h.day,today,hour));
     const b=node("button",h.day.slice(5)+" · "+(h.holiday?"休市":h.day===today&&hour<16?"盤後前":!h.recorded?"無紀錄":due.length?due.length+" 項待核":h.gaps.length?"待隔晨":"完成"),h.day===day?"selected":"");
@@ -86,13 +85,32 @@ el("day").onchange=()=>{manual=!!el("day").value;load()};
 el("days").addEventListener("click",()=>{manual=true},true);
 el("autoDay").onclick=()=>{manual=false;load()};
 el("go").onclick=async()=>{
-  if(!confirm("要將最近到期的缺項排入下輪核對嗎？這會建立今天的要求，不會重跑所選歷史日報。"))return;
+  if(!confirm("立即啟動本機排程補抓到期行情？不會呼叫 AI 或寫入試算表。"))return;
   el("go").disabled=true;
   try{
     const r=await fetch("/api/daily-center/run",{method:"POST",headers:{"X-Daily-Action":"run"}});
     if(!r.ok)throw Error((await r.json()).detail);
+    el("feedback").textContent="已通知 Windows 排程，請查看最近排程回報。";
     await load();
   }catch(e){el("notice").textContent=e.message;el("go").disabled=false}
+};
+el("brief").onclick=async()=>{
+  const box=el("prompt"), msg=el("feedback");
+  box.hidden=true;
+  try{
+    const r=await fetch("/api/daily-center/brief",{cache:"no-store"});
+    if(!r.ok)throw Error();
+    const data=await r.json();
+    box.value="執行日報。依專案日報 Skill 先核對最新狀態，只補已到期缺項，保留已完成內容。行情交由本機排程。待核對清單 "+JSON.stringify(data);
+    try{
+      await navigator.clipboard.writeText(box.value);
+      msg.textContent="已複製，請貼到 Codex 執行日報。";
+    }catch{
+      box.hidden=false;
+      box.select();
+      msg.textContent="請手動複製下方指令。";
+    }
+  }catch{msg.textContent="無法取得最新清單，請稍後重試。"}
 };
 load();
 setInterval(()=>{if(!document.hidden&&document.activeElement!==el("day"))load()},15000);

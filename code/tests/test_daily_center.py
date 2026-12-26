@@ -70,7 +70,10 @@ class DailyTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             api.run(request)
         request.headers["x-daily-action"]="run"
-        api.run(request)
-        with self.assertRaises(HTTPException):
-            api.run(request)
-        self.assertTrue(api.status()["history"][0]["queued"])
+        with patch.object(api.ac_power, "plugged_in", return_value=False):
+            with self.assertRaises(HTTPException):
+                api.run(request)
+        with patch.object(api.ac_power, "plugged_in", return_value=True), patch.object(api.subprocess, "run") as run:
+            self.assertTrue(api.run(request)["ok"])
+            self.assertEqual(run.call_args.args[0][-1], "Invest-Daily-Local")
+        self.assertFalse(api.status()["history"][0]["queued"])

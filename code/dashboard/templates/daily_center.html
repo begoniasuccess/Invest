@@ -42,13 +42,15 @@
 </style>
 <div class="daily">
 <div class="line"><div><small>YU INVEST　 /　 HAN</small><h1>日報自動化中心</h1></div>
-<div class="line"><input type="date" id="day" aria-label="日報日期"><button id="refresh">重新整理</button><button disabled id="go">排入補漏核對</button></div></div>
+<div class="line"><input type="date" id="day" aria-label="日報日期"><button id="refresh">重新整理</button><button disabled id="go">一鍵補抓行情</button></div></div>
+<div class="line"><button id="brief">複製日報指令</button><small id="feedback" role="status"></small></div>
+<textarea id="prompt" readonly hidden aria-label="日報指令" style="width:100%" rows="5"></textarea>
 <div id="notice" role="status"></div>
 <div class="summary"><div class="line"><div><small>已完成工作</small><strong id="count">讀取中</strong></div><div><small>最近排程回報</small><strong id="last">—</strong></div><div><small>預估重試時間</small><strong id="retry">—</strong></div></div><progress id="bar" max="8" value="0"></progress></div>
 <section><div class="line"><h2 id="reportHeading">日報進度</h2><button id="autoDay">回到最新日報</button><small id="local"></small></div>
-<small>16:00 前預設顯示最近有工作紀錄的日報。隔晨成果歸入前一交易日，手動更新請選今天。</small><div id="tasks"></div>
+<small>16:00 前預設顯示最近有工作紀錄的日報。隔晨成果歸入前一交易日，補抓會檢查所有已到期日期，遵守冷卻與重試上限。</small><div id="tasks"></div>
 <p id="worker" aria-live="polite"></p>
-<small>台北時間 16:00 後處理盤後資料，隔晨 06:00 後補夜盤。接電時本機每 30 分鐘檢查，雲端圖文另由 Codex 核對。行情更新完成後仍需驗收日報。</small></section>
+<small>台北時間 16:00 後處理盤後資料，隔晨 06:00 後補夜盤。接電時本機每 30 分鐘檢查，要填日報時，請將下方指令貼到 Codex。行情更新完成後仍需驗收日報。</small></section>
 <section><h2>近 31 天缺漏檢查</h2><div id="days"></div><div id="gaps" class="muted"></div></section>
 <section><div class="line"><h2>執行紀錄</h2><small id="sync"></small></div><div id="events"></div></section>
-</div></main></div><script src="/static/daily_center.js?v=20261221b"></script></body></html>
+</div></main></div><script src="/static/daily_center.js?v=20261226a"></script></body></html>

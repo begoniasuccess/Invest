@@ -1,3 +1,6 @@
+import subprocess
+from common import ac_power
+import daily_worker
 from datetime import date, datetime
 import json
 from threading import Lock
@@ -92,9 +95,17 @@ def run(request: Request):
             raise HTTPException(409, "請於早上 6 點後執行")
         if get_report_update_status()["running"]:
             raise HTTPException(409, "已有資料更新執行中")
-        day = stamp.date()
-        latest, _ = log.summary(day)
-        if latest.get("request",{}).get("state")=="pending":
-            raise HTTPException(409, "已排入下輪檢查")
-        log.record(str(day),"request","pending","已排入核對，僅處理到期缺項")
-        return {"ok":True}
+        if not ac_power.plugged_in():
+            raise HTTPException(409, "請接上交流電後再執行")
+        try:
+            subprocess.run(["schtasks.exe", "/Run", "/TN", "Invest-Daily-Local"],
+                           check=True, timeout=10, capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            raise HTTPException(503, "無法啟動 Invest-Daily-Local，請確認 Windows 排程")
+        return {"ok": True}
+
+
+@router.get("/api/daily-center/brief")
+def manual_brief():
+    return daily_worker.brief(log.now())

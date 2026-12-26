@@ -1,7 +1,6 @@
 """FinMind daily calendar reconciliation. No writes to quotes or bars."""
 from datetime import date, datetime, timedelta, timezone
 
-from common import db
 
 # TAIFEX 114 年修正版（台期交字第1140001929號）、115 年開休市表
 # （台期交字第1140003036號）及 2026 年 7/9、10/22 颱風休市公告。
@@ -76,6 +75,7 @@ def reconcile(conn, payload, today):
 
 
 def synchronize(payload):
+    from common import db
     with db.get_connection() as conn:
         result = reconcile(conn, payload, datetime.now(timezone(timedelta(hours=8))).date())
         conn.commit()

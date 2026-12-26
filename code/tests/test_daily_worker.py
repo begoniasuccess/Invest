@@ -119,3 +119,30 @@ class Worker(unittest.TestCase):
         w.save(w.ROOT / "receipts/2026-12-14-market.json", {"limited": True})
         self.assertEqual(w.tick(self.stamp), "idle")
         self.status.assert_not_called()
+
+    def test_calendar_rollover(self):
+        w.register(self.stamp.replace(day=26).date())
+        self.assertEqual(sorted(p.stem[-2:] for p in w.ROOT.glob("sessions/*.json")),
+                         ["14", "21", "22", "23", "24", "28"])
+        w.register(self.stamp.replace(day=31).date())
+        self.assertTrue((w.ROOT / "sessions/2027-01-04.json").exists())
+        self.assertFalse((w.ROOT / "sessions/2027-01-01.json").exists())
+
+    def test_limit_isolated(self):
+        w.save(w.ROOT / "active.json", dict(dispatch_id="x", work={"2026-12-14-night": w.US+w.PAIR}))
+        w.save(w.JOB, dict(dispatch_id="x", completed=w.US, skipped=[],
+                           retry=dict(next_at=None, module="futures_report")))
+        self.assertEqual(w.tick(self.stamp), "retry_limit")
+        self.assertFalse(w.JOB.exists())
+        self.assertEqual(w.plan(self.stamp), {"2026-12-14-market": w.MARKET})
+        self.assertEqual(len(list(w.ROOT.glob("failed/*/automatic-report.json"))), 1)
+
+    def test_only_missing_margin(self):
+        bars = [{"time": self.stamp.replace(day=14, hour=13, minute=30).timestamp(), "close": 10}]
+        rows = [{"日期": "2026-12-14", "日盤收": 10, "收盤價": 10, "買超_融資_億": 0}]
+        path = w.ROOT / "receipts/2026-12-14-market.json"
+        w.save(path, {"completed": w.MARKET})
+        with patch.object(w, "query", side_effect=[dict(rows=rows), dict(rows=rows),
+                          dict(rows=[]), dict(bars=bars), dict(bars=bars)]):
+            w.audit_one()
+        self.assertEqual(set(w.MARKET)-set(w.read(path)["completed"]), {"tw_margin_maintenance"})

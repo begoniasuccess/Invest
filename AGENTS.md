@@ -14,6 +14,11 @@
 3. 執行前整理來源頁碼、應做動作、目標位置和驗收依據。例行排程可沿用已核實的版本，重看當次步驟的圖例。文件改版須重新比對。
 4. 交付前將實際結果與示範圖片對照。圖片要看成品位置、比例和遮擋，不能只查文字儲存格。流程不明時集中詢問會改變結果的問題。
 
+## 手動日報
+
+- 使用者說「執行日報」時，先讀日報 Skill，以專案 .venv 的 Python -B 執行 code/daily_worker.py --brief，只核對到期缺項及雲端流程版本。已驗收不重送。行情由 Windows Invest-Daily-Local 負責，日報中心按鈕只喚起同一排程。不要自行重啟 AI 定時任務。
+- 本機日報交易日曆涵蓋至 2027 年底，年度更新與臨時休市須核對交易所公告。Chrome 籌碼下載完成事件透過 ImportBridge 呼叫 import_event.py，勿重啟舊離線計時器。
+
 ## 專案工作方式
 
 - Han 財經學習日報、補登、進度查詢、截圖和換月任務，先讀 [日報 Skill](ai_skill/daily-financial-report/SKILL.md)。即使目前介面沒列出這個 Skill，也從此相對路徑讀取。只整理台股關鍵點位時讀 [點位 Skill](ai_skill/taiwan-key-levels/SKILL.md)。
