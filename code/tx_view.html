@@ -125,12 +125,12 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <li>平常只要滑動圖表。想追蹤特定日期時，可按「開始追蹤」。</li>
 <li>Chrome 開啟期天經典看盤，先開 F12 → Invest TX，再選 TX-1 全日 1 分 K。緩慢向左平移到提示時段，每次等七組讀取完成。避免日期跳轉。</li>
 <li>Invest TX 自動分批存至 Windows「下載」。待送、讀取中都歸零且下載完成再關 F12。遇限流或異常先停止平移，查看面板紀錄。</li>
-<li>下載完成等 5 秒，按「立即掃描並入庫」，或等 5 分鐘排程。此頁每分鐘更新。只看到「已存快取」仍需核對追蹤結果。原始 Null 不用補。</li>
+<li>擴充功能下載完成後自動匯入。手動放檔請按「立即掃描並入庫」。此頁每分鐘更新。只看到「已存快取」仍需核對追蹤結果。原始 Null 不用補。</li>
 </ol></details>
 <div style="background:#f1f7f6;padding:12px;border-radius:8px">
 <section><h2>自動收件匣</h2><small id="inboxCount"></small></section>
 <code id="inboxPath" style="word-break:break-all"></code>
-<p><small>F12 → Invest TX → 滑動後自動分批下載。也可放入原版 invest-tx-1m-*.json。每 5 分鐘檢查一次，每輪最多 4 天。仍有完整快取時自動接續，每次最多 10 輪，滿 90 秒後不再開新輪。</small></p>
+<p><small>F12 → Invest TX → 滑動後自動分批下載。也可放入原版 invest-tx-1m-*.json。手動放檔須按掃描，每輪最多 4 天。仍有完整快取時自動接續，每次最多 10 輪，滿 90 秒後不再開新輪。</small></p>
 <div id="monthSummary"></div>
 <div id="deliveries"></div>
 </div>
@@ -262,7 +262,7 @@ function downloadCalendar(w){
  const need=ordered.filter(d=>['partial','review','absent'].includes(state(d)))
  const counts={}
  for(const d of ordered)counts[state(d)]=(counts[state(d)]||0)+1
- $('downloadStats').textContent=days.length?['stored','ready','partial','absent','review'].map(k=>labels[k]+' '+(counts[k]||0)).join(' · '):'等待排程建立快取索引'
+ $('downloadStats').textContent=days.length?['stored','ready','partial','absent','review'].map(k=>labels[k]+' '+(counts[k]||0)).join(' · '):'等待下載或手動掃描建立快取索引'
  selector.replaceChildren(...months.map(m=>new Option(m,m)))
  list.replaceChildren(new Option('選擇待補交易日',''),...need.map(d=>new Option(d+' · '+labels[state(d)],d)))
  function render(d){
@@ -403,7 +403,6 @@ function showWorker(w){
  if(w.capture_status)messages.push('擷取 '+label(w.capture_status))
  if(w.capture_failures>=2)messages.push('網站擷取已暫停，請核對授權或連線')
  if(w.issues?.length)messages.push('歷史待查 '+w.issues.map(i=>i.day+' '+i.status).join('、'))
- if(w.tick && Date.now()/1000-w.tick>3600)messages.push('本機排程超過一小時未回報')
  $('workerGaps').textContent=messages.join('　')
  for(const e of w.events||[])log.append(node('small',when(e.at)+'　'+(e.target||'')+'　'+label(e.status)+' '+e.reason),node('br',''))
 }
@@ -510,7 +509,7 @@ async function loadExperiments(){
   const trade=table('expTrades',['日期','策略','進場','方向','60 點 · 出場 / 淨點','30 點','20 點'])
   for(const r of d.recent)trade([r.day,r.strategy,r.entry_time,r.side===1?'多':'空',
    ...Object.keys(versions).map(v=>r.results[v].exit_time+' / '+fmt(r.results[v].net))])
- }catch{status.textContent='追蹤結果讀取失敗，請檢查離線排程'}
+ }catch{status.textContent='追蹤結果讀取失敗，請檢查本機匯入狀態'}
 }
 async function refresh(){
  loadExperiments()

@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Invest TX 本機行情",
-  "version": "1.8.0",
+  "version": "1.9.0",
+  "action": { "default_title": "Invest · 本機下載匯入" },
   "background": {"service_worker": "downloads.js"},
-  "permissions": ["downloads"],
+  "permissions": ["nativeMessaging","downloads"],
   "description": "開啟開發者工具時優先收集主圖及三個附圖，整理 TX 全日 1 分鐘歷史回應，本機分批下載、缺段提示及異常紀錄。",
   "devtools_page": "devtools.html"
 }
