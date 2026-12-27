@@ -235,37 +235,49 @@ function feed(value,link=path,start=2000){
  assert.equal(run("autoRun"),null);
  run("acceptAuto(view(0));toggleAuto();toggleAuto()");
  assert.equal(run("autoRun"),null);
- // A failed view may zoom twice, without advancing or resetting the run budget.
+ // Dispatch real drag code into a simulated chart and verify the recovery order.
  ctx.gray=(start,scale=1)=>({...frame,bodies:Array.from({length:40},(_,i)=>{
    const y=((i+start)**2%41)*scale;
    return [y,y+scale,"999999"];
  })});
- let zooms=0;
- ctx.chrome.devtools.inspectedWindow.eval=(expr,cb)=>{
-   if(expr.endsWith(",true)")){zooms++;cb(true)}
-   else cb(null);
- };
- assert.equal(run("retryZoom()"),false);
+ const actions=[];
+ class EventStub{constructor(type,opts){this.type=type;Object.assign(this,opts)}}
+ let down;
+ const canvas={tagName:"CANVAS",clientWidth:700,isConnected:true,getBoundingClientRect:()=>({width:700,height:300,left:0,top:0}),
+   dispatchEvent(e){
+     if(e.type==="mousedown")down=e.clientX;
+     if(e.type==="mouseup")actions.push(e.clientX-down);
+     if(e.type==="wheel")actions.push(e.deltaY);
+   }};
+ const chart={contentDocument:{querySelectorAll:()=>[canvas],elementFromPoint:()=>canvas},
+   contentWindow:{PointerEvent:EventStub,MouseEvent:EventStub,WheelEvent:EventStub}};
+ const page={document:{querySelector:q=>q==="h2"?{innerText:reports[0]}:chart},
+   location:{origin:"https://alpha.futures-ai.com",pathname:"/chips-report"},setTimeout:fn=>fn()};
+ ctx.chrome.devtools.inspectedWindow.eval=(expr,cb)=>cb(expr.includes("panHistory")?vm.runInNewContext(expr,page):null);
+ assert.equal(run("retryPosition()"),false);
  run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);scheduleBodies(2)");
  await callback();
- assert.equal(zooms,1);
+ assert.deepEqual(actions,[84]);
  assert.equal(run("autoRun.count"),0);
  assert.equal(run("autoRun.previous.bodies.length"),40);
  run("acceptAuto(gray(60,2))");
  assert.equal(run("autoRun.count"),1);
- assert.equal(run("autoRun.zooms"),0);
- run("autoRun.previous=gray(60,2);retryZoom();retryZoom();retryZoom()");
- assert.equal(zooms,3);
+ assert.equal(run("autoRun.adjustments"),0);
+ assert.equal(run("autoRun.totalAdjustments"),1);
+ run("autoRun.previous=gray(60,2);retryPosition();retryPosition();retryPosition();retryPosition()");
+ assert.deepEqual(actions,[84,84,-120,-120]);
  assert.equal(run("autoRun"),null);
  assert.equal(run("readyFrame"),null);
- run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);autoRun.totalZooms=4;retryZoom()");
- assert.equal(run("autoRun"),null);
- assert.equal(zooms,3);
- run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);retryZoom();acceptAuto(gray(0))");
+ for(const limit of ["totalAdjustments=6","totalZooms=4;autoRun.adjustments=1"]){
+   run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);autoRun."+limit+";retryPosition()");
+   assert.equal(run("autoRun"),null);
+   assert.equal(actions.length,4);
+ }
+ run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);retryPosition();acceptAuto(gray(0))");
  assert.equal(run("autoRun"),null);
  assert.match(run("autoStatus"),/重疊/);
  assert.equal(run("alignedOverlap(gray(80).bodies,gray(80).bodies)"),false);
- console.log("OK zoom retries, per-run limit, gray overlap, missing segment");
+ console.log("OK nudge before zoom, step and round limits, gray overlap, missing segment");
  // Empty indicators never determine the boundary of the price series.
  ctx.chrome.devtools.inspectedWindow.eval=(_,cb)=>cb({name:reports[0],since:1000});
  const reply=(link,data={bars:[]},status=200)=>receive({

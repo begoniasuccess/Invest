@@ -1,12 +1,13 @@
 "use strict";
 // Run only on the inspected report. Drag the plot right to expose older bars.
-function panHistory(report,zoom=false){
+function panHistory(report,action="pan"){
   const valid=()=>location.origin==="https://alpha.futures-ai.com"&&location.pathname==="/chips-report"&&
     !document.hidden&&document.querySelector("h2")?.innerText.trim()===report;
   if(!valid())return false;
   const iframe=document.querySelector("iframe"),w=iframe?.contentWindow,d=iframe?.contentDocument;
   const plot=[...d.querySelectorAll("canvas")].find(c=>c.clientWidth>180);
   if(!plot)return false;
+  const zoom=action==="zoom",distance=action==="nudge" ? .12 : .5;
   const rect=plot.getBoundingClientRect(),x=rect.left+rect.width*(zoom ? .55 : .2),y=rect.top+rect.height*.4;
   const canvas=d.elementFromPoint(x,y);
   if(canvas?.tagName!=="CANVAS"||rect.height<100)return false;
@@ -17,7 +18,7 @@ function panHistory(report,zoom=false){
   }
   let i=0;
   function fire(type){
-    const opts={view:w,bubbles:true,clientX:x+rect.width*i/40,clientY:y,button:0,buttons:type==="up"?0:1};
+    const opts={view:w,bubbles:true,clientX:x+rect.width*distance*i/20,clientY:y,button:0,buttons:type==="up"?0:1};
     canvas.dispatchEvent(new w.PointerEvent("pointer"+type,opts));
     canvas.dispatchEvent(new w.MouseEvent("mouse"+type,opts));
   }
@@ -76,22 +77,25 @@ function nextAuto(run){
     });
   }).catch(()=>{if(run===autoRun)stopAuto("無法檢查圖表")});
 }
-// Zoom only after a failed automatic move. Keep the original frame and watchdog.
-function retryZoom(){
+// Retain the last verified frame and the same watchdog across all adjustments.
+function retryPosition(){
   const run=autoRun;
   if(!run?.previous||run.rechecking||moving||pending)return false;
-  if(run.zooms>=2||run.totalZooms>=4){
-    lamp("error","已達放大上限，請檢查目前色階");
+  const action=run.adjustments===0?"nudge":"zoom";
+  if(run.adjustments>=3||run.totalAdjustments>=6||action==="zoom"&&run.totalZooms>=4){
+    lamp("error","已達微調或放大上限，請檢查目前色階");
     return true;
   }
-  run.zooms++;run.totalZooms++;
+  run.adjustments++;run.totalAdjustments++;
+  if(action==="zoom")run.totalZooms++;
   invalidate();
   const token=generation;
-  autoStatus="自動放大 "+run.zooms+" / 2 · 本輪 "+run.totalZooms+" / 4";showAuto();
-  chrome.devtools.inspectedWindow.eval("("+panHistory.toString()+")("+JSON.stringify(run.report)+",true)",(ok,error)=>{
+  const label=action==="nudge"?"水平微調":"放大";
+  autoStatus="自動"+label+" · 本步 "+run.adjustments+" / 3 · 本輪 "+run.totalAdjustments+" / 6";showAuto();
+  chrome.devtools.inspectedWindow.eval("("+panHistory.toString()+")("+JSON.stringify(run.report)+","+JSON.stringify(action)+")",(ok,error)=>{
     if(autoRun!==run||generation!==token)return;
-    if(error||ok!==true)return lamp("error","無法放大，請確認圖表可見");
-    // Normally the wheel listener reschedules sampling. Cover a missed event too.
+    if(error||ok!==true)return lamp("error","無法"+label+"，請確認圖表可見");
+    // Normally the gesture listener reschedules sampling. Cover a missed event too.
     run.next=setTimeout(()=>{
       if(autoRun===run&&generation===token)scheduleBodies();
     },1000);
@@ -138,9 +142,9 @@ function acceptAuto(frame){
     const overlap=a.some((_,i)=>i>=Math.max(8,Math.floor(a.length*.25))&&i<=b.length&&
       a.slice(0,i).every((row,k)=>row[2]===b[b.length-i+k][2]));
     const uniform=b.every(row=>row[2]===b[0][2]);
-    if(!overlap||((run.zooms||uniform)&&!alignedOverlap(a,b)))
+    if(!overlap||((run.adjustments||uniform)&&!alignedOverlap(a,b)))
       return lamp("error","相鄰色階未確認重疊，已暫停");
-    run.zooms=0;
+    run.adjustments=0;
     run.previous=null;
     if(++run.count>=20)return stopAuto("本輪完成");
   }
@@ -152,6 +156,6 @@ function acceptAuto(frame){
 function toggleAuto(){
   if(autoRun)return stopAuto("已手動暫停");
   if(!readyFrame)return;
-  autoRun={report:readyFrame.report,count:0,zooms:0,totalZooms:0,mainEmpty:false,emptyIndicators:new Set()};
+  autoRun={report:readyFrame.report,count:0,adjustments:0,totalAdjustments:0,totalZooms:0,mainEmpty:false,emptyIndicators:new Set()};
   acceptAuto(readyFrame);
 }

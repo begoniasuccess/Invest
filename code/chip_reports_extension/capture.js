@@ -268,7 +268,7 @@ function scheduleBodies(attempt=0){
   function retry(){
     if(!current())return;
     if(attempt<2)scheduleBodies(attempt+1);
-    else if(!retryZoom())lamp("error","未確認色階 · 請放大 K 棒後按「確認目前報告」");
+    else if(!retryPosition())lamp("error","未確認色階 · 請放大 K 棒後按「確認目前報告」");
   }
   bodyTimer=setTimeout(async()=>{
     if(!current())return;
