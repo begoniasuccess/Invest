@@ -15,16 +15,25 @@ small,p{color:#536a7b}small{display:block}progress{width:88px;height:10px;margin
 td:nth-child(3) progress{accent-color:#436bc4}.warn{color:#a34c09;font-weight:650}#detail{scroll-margin-top:12px}
 #issues td:last-child{white-space:normal;min-width:240px}details{padding:12px}summary{cursor:pointer;color:#006f64}
 #days{padding:6px 14px}#message{margin:0}#summary{font-size:14px}
+#overview{max-width:780px;margin:12px auto}
+#list td{padding:8px 15px}
+#list td:nth-child(2){color:#006f64;font-weight:700;font-size:16px}
+#list td:last-child,#overview th:last-child{text-align:right}
+#list button{font-weight:400;text-decoration:none}
+@media(max-width:520px){#list td,#overview th{padding:8px 5px;font-size:13px}#list td:first-child{white-space:normal}}
 </style>
 <main>
 <nav><a href="/">Invest Dashboard</a><a href="/tx-chips">台指期下載進度</a><a href="/tx-chips/chart">指標圖表</a><a href="/tx-chips/reports">籌碼日報</a><strong>日報下載進度</strong></nav>
-<header><h1>籌碼日報 · 下載進度</h1><label>起日 <input type="date" id="from"></label><label>迄日 <input type="date" id="to"></label><button id="reset">全部日期</button><button id="update">更新進度</button></header>
+<header><h1>籌碼日報 · 下載進度</h1><button id="update">更新進度</button></header>
 <p id="message" role="status">正在核對本機下載檔和交易日曆…</p>
-<article><table><thead><tr><th>報表 · 查看明細</th><th>API 來源齊備</th><th>K 棒色階已核對</th><th>區間內缺段</th><th>待核對／空值</th></tr></thead><tbody id="list"></tbody></table></article>
+<article id="overview"><table><thead><tr><th>報表</th><th>從這天往前拉</th><th>明細</th></tr></thead><tbody id="list"></tbody></table></article>
+<div id="detail" hidden><header><h2 id="title">報表明細</h2><button id="close">收合明細</button></header>
+<section><label>起日 <input type="date" id="from"></label><label>迄日 <input type="date" id="to"></label><button id="reset">全部日期</button></section>
+<article><table><thead><tr><th>報表</th><th>API 來源齊備</th><th>K 棒色階已核對</th><th>區間內缺段</th><th>待核對／空值</th></tr></thead><tbody id="metrics"></tbody></table></article>
 <p>依各週期本機最早主圖至最近已收盤交易日計算，分母為交易日數。日期顯示首末齊備日，中間缺口另列。60 分 K 按日盤 08:45 至 12:45 共五根核對。原始空值計入已收到，不列為缺段。</p>
-<div id="detail"><header><h2 id="title">報表明細</h2><select id="scope" aria-label="明細類別"><option value="all">API 和色階</option><option value="api">只看 API</option><option value="color">只看色階</option></select><select id="filter" aria-label="待補狀態"><option value="">全部狀態</option><option>區間缺段</option><option>較早未收</option><option>近期未收</option><option>尚無資料</option><option>待核對</option><option>原始空值</option></select></header>
+<header><h2>待補日期</h2><select id="scope" aria-label="明細類別"><option value="all">API 和色階</option><option value="api">只看 API</option><option value="color">只看色階</option></select><select id="filter" aria-label="待補狀態"><option value="">全部狀態</option><option>區間缺段</option><option>較早未收</option><option>近期未收</option><option>尚無資料</option><option>待核對</option><option>原始空值</option></select></header>
 <p id="summary"></p>
 <article><table><thead><tr><th>日期區間</th><th>交易日數</th><th>狀態</th><th>缺少的來源、時段或核對原因</th></tr></thead><tbody id="issues"></tbody></table></article>
 <article><details><summary>逐項來源範圍及覆蓋率</summary><div id="days"></div></details></article>
 <p>點開日期區間可看實際交易日。較早未收或近期未收可能受來源歷史範圍、發布時間影響。待配對的色階請先補主圖；衝突、待入庫及原始空值請勿反覆下載。價平和需搭配熱度報表，振幅與壓盤共用日盤日 K。</p></div>
-</main><script src="/static/chips_progress.js"></script></html>
+</main><script src="/static/chips_progress.js?v=2"></script></html>

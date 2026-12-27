@@ -2,7 +2,15 @@
 const $=id=>document.getElementById(id);
 const el=(tag,value)=>{const node=document.createElement(tag);if(value!=null)node.textContent=value;return node};
 const count=n=>n+" 天";
-let dataset, selected=0, visible=[];
+let dataset, selected=-1;
+function nextDate(r){
+  const columns=[r.colors,...Object.values(r.sources)];
+  const i=r.dates.findLastIndex((_,j)=>columns.some(col=>"缺" in col[j]||"缺欄" in col[j]));
+  if(i>=0)return r.dates[i].replaceAll("-","/");
+  if(!r.dates.length)return "尚無主圖";
+  if(r.notices.length||columns.some(col=>col.some(v=>"衝突" in v||"待入庫" in v)))return "待核對";
+  return "目前範圍已齊";
+}
 function summarize(r){
   const indices=r.dates.map((_,i)=>i).filter(i=>
     (!$("from").value||r.dates[i]>=$("from").value)&&(!$("to").value||r.dates[i]<=$("to").value));
@@ -48,9 +56,17 @@ function meter(s,ok){
 function select(i){
   selected=i;
   [...$("list").children].forEach((tr,j)=>tr.classList.toggle("active",j===i));
-  const s=visible[i];
-  if(!s)return;
-  $("title").textContent=s.r.name+" · 待補日期";
+  $("detail").hidden=i<0;
+  if(i<0)return;
+  $("title").textContent=dataset.reports[i].name+" · 明細";
+  const invalid=$("from").value&&$("to").value&&$("from").value>$("to").value;
+  $("metrics").replaceChildren();
+  $("issues").replaceChildren();
+  $("days").replaceChildren();
+  if(invalid){$("summary").textContent="起日不得晚於迄日";return}
+  const s=summarize(dataset.reports[i]),row=el("tr");
+  row.append(el("td",s.r.name),meter(s,s.api),meter(s,s.color),el("td",count(s.missing.size)),el("td",count(s.flagged.size)));
+  $("metrics").append(row);
   const groups=new Map(),scope=$("scope").value,filter=$("filter").value;
   for(const e of s.entries){
     if((scope!=="all"&&scope!==e.type)||(filter&&filter!==e.kind))continue;
@@ -87,21 +103,17 @@ function select(i){
 }
 function render(){
   if(!dataset)return;
-  if($("from").value&&$("to").value&&$("from").value>$("to").value){
-    $("message").textContent="起日不得晚於迄日";$("list").replaceChildren();$("detail").hidden=true;return;
-  }
-  $("message").textContent="本機交易日曆截至 "+dataset.end+"　·　點選報表查看缺段與未收區間。更新進度只讀取本機。";
-  $("detail").hidden=false;
-  visible=dataset.reports.map(summarize);
+  $("message").textContent="每張報表顯示 API 或色階最近缺少的交易日。點選報表可查看詳情。";
   $("list").replaceChildren();
-  visible.forEach((s,i)=>{
-    const tr=el("tr"),name=el("td"),btn=el("button",s.r.name);
-    name.append(btn,el("small",s.r.period==="60"?"60 分 K":"日 K"));
-    const gap=el("td",count(s.missing.size)),review=el("td",count(s.flagged.size));
-    if(s.missing.size)gap.className="warn";
-    if(s.r.notices.length)review.append(el("small","有待處理檔案"));
-    tr.append(name,meter(s,s.api),meter(s,s.color),gap,review);
-    tr.onclick=()=>{select(i);$("detail").scrollIntoView({block:"start"})};
+  dataset.reports.forEach((r,i)=>{
+    const tr=el("tr"),cell=el("td"),btn=el("button","查看 ↓");
+    btn.setAttribute("aria-label","查看"+r.name+"明細");
+    cell.append(btn);
+    tr.append(el("td",r.name),el("td",nextDate(r)),cell);
+    tr.onclick=()=>{
+      $("scope").value="all";$("filter").value="";
+      select(i);$("detail").scrollIntoView({block:"start"});
+    };
     $("list").append(tr);
   });
   select(selected);
@@ -117,8 +129,9 @@ async function load(){
   }catch{$("message").textContent="無法更新，請檢查本機資料庫與交易日曆。若仍有清單，為上次讀取結果。"}
   finally{$("update").disabled=false}
 }
-$("from").onchange=$("to").onchange=render;
-$("reset").onclick=()=>{$("from").value=$("to").value="";render()};
+$("close").onclick=()=>{select(-1);$("overview").scrollIntoView({block:"start"})};
+$("from").onchange=$("to").onchange=()=>select(selected);
+$("reset").onclick=()=>{$("from").value=$("to").value="";select(selected)};
 $("scope").onchange=$("filter").onchange=()=>select(selected);
 $("update").onclick=load;
 load();
