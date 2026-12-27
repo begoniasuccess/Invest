@@ -172,7 +172,17 @@ const node=(tag,s,cls='')=>{let n=document.createElement(tag);n.textContent=s;n.
 function stat(id,k,v){let row=node('div','','stat');row.append(node('span',k),node('b',v));$(id).append(row)}
 const allGroups=[['主散方向','direction',3],['攻擊力道','attack',2],['掛單能量','orders',3],['選擇權金流','money',4],['選擇權訂單流','flow',1],['隱含波動率','iv',1],['價平時間價值','atm',1]]
 let groups=allGroups
-const colors=['#06776b','#bf4d29','#3169c2','#904eaa']
+// Keep each style in the same field order as tx_quality.
+const plots={
+ direction:[['bar','#15955b'],['bar','#287dea'],['line','#ed363e']],
+ attack:[['bar','#e24a44'],['bar','#189654']],
+ orders:[['bar','#287dea'],['bar','#15955b'],['line','#ed363e']],
+ money:[['bar','#d83874'],['bar','#009eac'],['line','#ed363e'],['line','#167644']],
+ flow:[['bar','#e88a16','#3186eb']],
+ iv:[['step','#8856dd']],
+ atm:[['area','#138987']]
+}
+const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2})
 const values=(r,k,n)=>Array.from({length:n},(_,i)=>n===1?r[k]:r[k]?.[i])
 let dates=[],all=[],filtered=[],view=[],session='all',selected=0,seq=0
 async function api(url){let res=await fetch(url);if(!res.ok)throw Error(res.status);return res.json()}
@@ -625,7 +635,7 @@ function filter(keep=false){
 const canvas=$('chart'),ctx=canvas.getContext('2d')
 let left,step
 function draw(){
- const w=canvas.clientWidth,h=groups.length===3?393:645,dpr=window.devicePixelRatio||1
+ const w=canvas.clientWidth,rowHeight=58,bottom=182+rowHeight*groups.length,h=bottom+24,dpr=window.devicePixelRatio||1
  canvas.style.height=h+"px";canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
  ctx.font='12px system-ui';ctx.fillStyle='#496177'
  $('detail').replaceChildren();$('legend').replaceChildren()
@@ -639,13 +649,12 @@ function draw(){
  let low=Math.min(...nums),high=Math.max(...nums)
  if(high===low){high+=1;low-=1}
  let y=v=>top+height*(high-v)/(high-low)
- for(let n of [high,low])text(n.toLocaleString('en-US',{notation:'compact',maximumFractionDigits:2}),w-59,y(n)+4)
- if(low<0&&high>0)line(left,y(0),w-65,y(0),'#d5dfe6')
+ for(let n of [high,low])text(compact.format(n),w-59,y(n)+4)
  return y
  }
  view.forEach((r,i)=>{
- if(r.session==='night'){ctx.fillStyle='#f3f7fc';ctx.fillRect(left+i*step,0,step+.4,620)}
- if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,620,'#718798');ctx.setLineDash([])}
+ if(r.session==='night'){ctx.fillStyle='#f3f7fc';ctx.fillRect(left+i*step,0,step+.4,bottom)}
+ if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,bottom,'#718798');ctx.setLineDash([])}
  })
  const y=scale(view.flatMap(r=>[r.l,r.h]),12,134),vol=Math.max(1,...view.map(r=>r.volume))
  view.forEach((r,i)=>{
@@ -655,24 +664,65 @@ function draw(){
  ctx.fillStyle=color+'77';ctx.fillRect(x(i)-width/2,177,width,-25*r.volume/vol)
  })
  groups.forEach(([name,k,n],j)=>{
- let top=182+j*63,series=view.map(r=>values(r,k,n)),nums=series.flat().filter(v=>v!=null)
- line(0,top,w,top,'#dce5eb');text(name,4,top+15,'#183447')
- let pos=95
- series[selected].forEach((v,i)=>{let label=fmt(v);if(pos+ctx.measureText(label).width<w)text(label,pos,top+15,colors[i]);pos+=ctx.measureText(label).width+14})
+ const top=182+j*rowHeight,styles=plots[k],series=view.map(r=>values(r,k,n))
+ const nums=series.flat().filter(v=>v!=null)
+ const color=(a,v)=>v<0&&styles[a][2]||styles[a][1]
+ line(0,top,w,top,'#d7e0eb')
+ text(name,6,top+15,'#183447')
+ let pos=12+ctx.measureText(name).width
+ series[selected].forEach((v,a)=>{
+   const label=v==null?'—':compact.format(v),width=ctx.measureText(label).width
+   if(pos+width<w)text(label,pos,top+15,v==null?'#778899':color(a,v))
+   pos+=width+12
+ })
  if(!nums.length)return
- let project=scale(nums,top+23,33)
- for(let a=0;a<n;a++){
- ctx.beginPath();ctx.strokeStyle=colors[a]
- series.forEach((row,i)=>{
- let v=row[a];if(v==null)return
- if(!i||split(i)||series[i-1][a]==null)ctx.moveTo(x(i),project(v))
- else ctx.lineTo(x(i),project(v))
- })
- ctx.stroke()
- if(series[selected][a]!=null){ctx.fillStyle=colors[a];ctx.beginPath();ctx.arc(x(selected),project(series[selected][a]),2.6,0,7);ctx.fill()}
+ const count=styles.filter(([type])=>type==='bar').length
+ const base=top+rowHeight-6
+ const project=scale(count?[0,...nums]:nums,top+22,base-top-22)
+ if(count){
+   const zero=project(0)
+   line(left,zero,w-65,zero,'#8896a8')
+   if(zero>top+34&&zero<base-12)text('0',w-59,zero+4)
  }
+ styles.forEach(([type,ink],a)=>{
+   let segmentLeft
+   const width=step*.86/Math.max(1,count)
+   ctx.strokeStyle=ink;ctx.lineWidth=1.6
+   series.forEach((row,i)=>{
+     const v=row[a]
+     if(v==null)return
+     const px=x(i),py=project(v)
+     if(type==='bar'){
+       ctx.fillStyle=color(a,v)+'bb'
+       ctx.fillRect(px+(a-count/2)*width,project(0),Math.max(.65,width),py-project(0))
+       return
+     }
+     const start=!i||split(i)||series[i-1][a]==null
+     if(start){segmentLeft=px;ctx.beginPath();ctx.moveTo(px,py)}
+     else{
+       if(type==='step')ctx.lineTo(px,project(series[i-1][a]))
+       ctx.lineTo(px,py)
+     }
+     if(i===series.length-1||split(i+1)||series[i+1][a]==null){
+       if(start)ctx.lineTo(px+1,py)
+       ctx.stroke()
+       if(type==='area'){
+         ctx.lineTo(px,base)
+         ctx.lineTo(segmentLeft,base)
+         ctx.fillStyle=ink+'66';ctx.fill()
+       }
+     }
+   })
+   ctx.lineWidth=1
+   const v=series[selected][a]
+   if(type!=='bar'&&v!=null){
+     ctx.fillStyle=ink;ctx.beginPath();ctx.arc(x(selected),project(v),2.5,0,7);ctx.fill()
+   }
  })
- line(x(selected),0,x(selected),620,'#263f5e88')
+ })
+ line(0,bottom,w,bottom,'#d7e0eb')
+ line(w-65,0,w-65,bottom,'#d7e0eb')
+ line(x(selected),0,x(selected),bottom,'#263f5e88')
  let ticks=Math.min(view.length-1,Math.max(1,Math.floor((w-80)/126)))
  for(let j=0;j<=ticks;j++){
  let i=Math.round(j*(view.length-1)/(ticks||1))
