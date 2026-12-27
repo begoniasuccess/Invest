@@ -11,7 +11,9 @@ function source(url) {
 }
 function decode(body, encoding) {
   if(encoding && encoding!=="base64") throw Error();
-  const {bars}=JSON.parse(encoding?atob(body):body);
+  const data=JSON.parse(encoding?atob(body):body);
+  if(data.error||data.success===false||data.ok===false||data.s==="error"||data.status==="error")throw Error();
+  const {bars}=data;
   if(!Array.isArray(bars)) throw Error();
   return bars.map(b=>{
     if(!Number.isSafeInteger(b.time)||b.time<315532800000||b.time>=4102444800000) throw Error();

@@ -189,9 +189,18 @@ chrome.devtools.network.onRequestFinished.addListener(async req=>{
     }));
     const after=await context();
     if(after?.name!==state.name||after.since!==state.since)throw Error();
-    if(!rows.length){stopAuto("沒有歷史資料");note="本次未收到歷史列";return}
     const name=bucket(symbol,req.request.url,state.name);
-    if(!name)throw Error();
+    if(!name&&rows.length)throw Error();
+    const main=symbol==="TXAM-1";
+    if(autoRun&&autoRun.report===state.name){
+      if(main&&name===(state.name===reports[9]?reports[9]:reports[7]))autoRun.mainEmpty=!rows.length;
+      if(!main&&!rows.length)autoRun.emptyIndicators.add(symbol);
+      showAuto();
+    }
+    if(!rows.length){
+      note=main?"主圖本次無資料，仍檢查畫面是否前進":"附圖本次無資料，繼續核對色階";
+      return;
+    }
     try{await enqueue(name,symbol,rows)}
     catch{stopAuto("歷史資料處理異常");skipped++;note="本機暫存寫入失敗，請檢查可用空間"}
   }catch{stopAuto("歷史資料處理異常");skipped++;note="已略過未確認回應。請等報告載入完，再往歷史方向平移。"}

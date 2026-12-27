@@ -199,6 +199,11 @@ function feed(value,link=path,start=2000){
    run("acceptAuto(view(0));toggleAuto()");
    callback();await Promise.resolve();await Promise.resolve();
    run("acceptAuto(view("+next+"))");
+   if(next===0){
+     assert.equal(delay,3000);
+     assert.equal(run("autoRun.rechecking"),true);
+     run("acceptAuto(view(0))");
+   }
    assert.equal(run("autoRun"),null);
    assert.match(run("autoStatus"),next?/重疊/:/未前進/);
  }
@@ -208,6 +213,35 @@ function feed(value,link=path,start=2000){
  assert.equal(run("autoRun"),null);
  run("acceptAuto(view(0));toggleAuto();toggleAuto()");
  assert.equal(run("autoRun"),null);
+ // Empty indicators never determine the boundary of the price series.
+ ctx.chrome.devtools.inspectedWindow.eval=(_,cb)=>cb({name:reports[0],since:1000});
+ const reply=(link,data={bars:[]},status=200)=>receive({
+   request:{method:"GET",url:link},response:{status},startedDateTime:new Date(2000).toISOString(),
+   getContent:cb=>cb(JSON.stringify(data))
+ });
+ const main=url+"TXAM-1";
+ run("acceptAuto(view(100));toggleAuto();autoRun.previous=view(100)");
+ await reply(path);await reply(path);
+ assert.equal(run("autoRun.emptyIndicators.size"),1);
+ assert.equal(run("autoRun.mainEmpty"),false);
+ run("acceptAuto(view(80));autoRun.previous=view(80)");
+ assert.equal(run("autoRun.count"),1);
+ await reply(main);
+ assert.equal(run("autoRun.mainEmpty"),true);
+ run("acceptAuto(view(80))");
+ assert.equal(delay,3000);
+ run("acceptAuto(view(60));autoRun.previous=view(60)");
+ assert.equal(run("autoRun.count"),2);
+ run("acceptAuto(view(60));acceptAuto(view(60))");
+ assert.match(run("autoStatus"),/主圖回傳空列/);
+ assert.equal(run("autoRun"),null);
+ for(const [data,status] of [[{error:"failed",bars:[]},200],[{},200],[{bars:[]},429]]){
+   run("acceptAuto(view(100));toggleAuto()");
+   await reply(path,data,status);
+   assert.equal(run("autoRun"),null);
+   assert.match(run("autoStatus"),/異常/);
+ }
+ console.log("OK empty indicator, cached main, delayed progress, boundary, errors");
  console.log("OK auto: queue, 20 advances, red, stalled, overlap, timeout, pause");
  console.log("OK stable, moving, changed, duplicate and failed color storage");
  console.log("OK automatic batches, restart, capped retry, shared data, hourly and daily partitions, resolution, stale, duplicates, conflicts, nulls, failed and completed downloads");

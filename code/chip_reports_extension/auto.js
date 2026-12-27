@@ -31,7 +31,8 @@ function showAuto(){
   if(!button)return;
   button.textContent=autoRun?"立即暫停":"自動往前拉";
   button.disabled=!autoRun&&!readyFrame;
-  ui.getElementById("autoStatus").textContent=autoStatus;
+  const extra=autoRun?.emptyIndicators.size?" ｜ 附圖空回應 "+autoRun.emptyIndicators.size+" 種":"";
+  ui.getElementById("autoStatus").textContent=autoStatus+extra;
 }
 function stopAuto(reason){
   if(!autoRun)return;
@@ -76,7 +77,17 @@ function acceptAuto(frame){
   if(!run)return showAuto();
   if(frame.report!==run.report)return stopAuto("報表已切換");
   if(run.previous){
-    if(JSON.stringify(frame)===JSON.stringify(run.previous))return stopAuto("畫面未前進或已到歷史起點");
+    if(JSON.stringify(frame)===JSON.stringify(run.previous)){
+      if(run.rechecking)return stopAuto(run.mainEmpty?
+        "主圖回傳空列且複查未前進，可能已到可取得的起點":"主圖複查仍未前進，請檢查圖表");
+      // Re-read the same viewport once, without another drag or history request.
+      run.rechecking=true;
+      invalidate();
+      autoStatus="主圖未前進 · 等待 3 秒再核對";showAuto();
+      run.next=setTimeout(()=>{if(autoRun===run)scheduleBodies()},3000);
+      return;
+    }
+    run.rechecking=false;
     // The older view's right edge must overlap the previous left edge.
     const a=run.previous.bodies,b=frame.bodies;
     const overlap=a.some((_,i)=>i>=Math.max(8,Math.floor(a.length*.25))&&i<=b.length&&
@@ -93,6 +104,6 @@ function acceptAuto(frame){
 function toggleAuto(){
   if(autoRun)return stopAuto("已手動暫停");
   if(!readyFrame)return;
-  autoRun={report:readyFrame.report,count:0};
+  autoRun={report:readyFrame.report,count:0,mainEmpty:false,emptyIndicators:new Set()};
   acceptAuto(readyFrame);
 }
