@@ -36,6 +36,8 @@ def validate(data, name, names):
                "ff3333 999999 0066ff ff6600 00aaff" if i == 2 else
                "03c8a7 00aaff 0055ff ff6600 ff3333 ffcc00" if i == 5 else
                "0066ff 00aaff 2ba7ab ffcc00 ff6600 ff3333").split()
+    if i == 3:
+        palette.append("999999")
     bodies = data["bodies"]
     if not isinstance(bodies, list) or not 20 <= len(bodies) <= 2000:
         raise ValueError("樣本不足")

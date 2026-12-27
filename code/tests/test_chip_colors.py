@@ -17,6 +17,15 @@ class Colors(unittest.TestCase):
         self.body[10][1] += 4
         self.assertIsNone(chip_colors.align(self.bars, self.body))
 
+    def test_gray_is_raw_color_only(self):
+        self.body[4][2] = "999999"
+        frame = dict(report=REPORTS[3], period="1D", bodies=self.body)
+        _, bars = chip_colors.validate(frame, REPORTS[3], REPORTS)
+        self.assertEqual(bars[4][2], "999999")
+        self.assertEqual(chip_colors.align(self.bars, bars), 9)
+        with self.assertRaises(ValueError):
+            chip_colors.validate(dict(frame, report=REPORTS[0]), REPORTS[0], REPORTS)
+
     def test_identity(self):
         frame = dict(report=REPORTS[3], period="1D", bodies=self.body)
         chip_colors.validate(frame, REPORTS[3], REPORTS)

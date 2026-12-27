@@ -14,6 +14,7 @@ function readBodies(){
   const palette=(id===8?"43a047 d42f2f ffcc00 999999":id>=6?"38a169 e53e3e":
     id===2?"ff3333 999999 0066ff ff6600 00aaff":id===5?"03c8a7 00aaff 0055ff ff6600 ff3333 ffcc00":
     "0066ff 00aaff 2ba7ab ffcc00 ff6600 ff3333").split(" ");
+  if(id===3)palette.push("999999");
   const rgb=new Set(palette.map(k=>parseInt(k,16))), runs=[];
   for(let x=0;x<w;x++){
     let top=-1,end=-1,color;
@@ -29,7 +30,26 @@ function readBodies(){
     if(last&&last.right===x-1&&last.color===color&&last.top===top&&last.end===end)last.right=x;
     else runs.push({x,right:x,top,end,color});
   }
-  const bars=runs.filter(b=>b.x>0&&b.right<w-1&&b.right-b.x>=2);
+  // A vertical settlement marker can split a body into two narrow strips.
+  // Require identical original pixels on both sides and the normal body width.
+  const width=b=>b.right-b.x+1;
+  const widths=runs.filter(b=>b.x>0&&b.right<w-1&&width(b)>=3).map(width).sort((a,b)=>a-b);
+  const typical=widths[Math.floor(widths.length/2)];
+  const joined=[];
+  for(const b of runs){
+    const a=joined.at(-1);
+    if(a&&a.color===b.color&&a.top===b.top&&a.end===b.end&&
+       b.x===a.right+2&&width(a)===width(b)&&b.right-a.x+1===typical){
+      let line=0;
+      for(let y=0;y<h;y++){
+        const i=4*(y*w+b.x-1);
+        if(p[i]===221&&p[i+1]===222&&p[i+2]===222&&p[i+3]===255)line++;
+      }
+      if(line>h/2){a.right=b.right;continue}
+    }
+    joined.push(b);
+  }
+  const bars=joined.filter(b=>b.x>0&&b.right<w-1&&b.right-b.x>=2);
   if(bars.length<20||bars.length>2000)return;
   const step=(bars.at(-1).x-bars[0].x)/(bars.length-1);
   if(step<4||bars.some((b,i)=>Math.abs(b.x-bars[0].x-i*step)>1.1||b.top===0||b.end===h-1))return;

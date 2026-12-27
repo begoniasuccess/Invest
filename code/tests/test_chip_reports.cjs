@@ -1,6 +1,28 @@
 const assert=require("node:assert/strict"), fs=require("node:fs"), vm=require("node:vm");
 const read=name=>fs.readFileSync(require.resolve("../chip_reports_extension/"+name),"utf8");
 const {source,decode,reports}=require("../chip_reports_extension/format");
+// Synthetic chart: settlement line splits a five-pixel rectangle into two pairs.
+function canvasFrame(marker=true,wrong=false){
+ const width=210,height=64,data=new Uint8ClampedArray(width*height*4);
+ const put=(x,y,k)=>data.set([k>>16,(k>>8)&255,k&255,255],4*(y*width+x));
+ for(let j=0;j<25;j++){
+   const x=3+8*j;
+   for(let dx=0;dx<5;dx++)for(let y=5+j;y<=5+j+(j===9?0:3);y++)
+     put(x+dx,y,j===9?0x999999:0xff3333);
+ }
+ for(let y=0;y<height;y++)put(77,y,marker?0xdddede:0xfbfcfd);
+ if(wrong)put(79,14,0xff3333);
+ const canvas={width,height,clientWidth:width,getContext:()=>({getImageData:()=>({data})})};
+ const doc={body:{innerText:"三大法人市場熱度 台指期(日盤)1天TFE"},querySelectorAll:()=>[canvas]};
+ const document={querySelector:q=>q==="h2"?{innerText:reports[3]}:{contentDocument:doc}};
+ const location={origin:"https://alpha.futures-ai.com",pathname:"/chips-report"};
+ return vm.runInNewContext(read("bodies.js")+";readBodies()",{document,location});
+}
+const result=canvasFrame();
+assert.equal(result.bodies.length,25);
+assert.deepEqual([...result.bodies[9]],[14,14,"999999"]);
+assert.equal(canvasFrame(false),undefined);
+assert.equal(canvasFrame(true,true),undefined);
 const url="https://tv-signalr.cht.futures-ai.com/history?resolution=1D&symbol=";
 const symbol="TXAM-1#options_oi|contract_type@Fri|strike_range@ATM";
 const path=url+encodeURIComponent(symbol);
