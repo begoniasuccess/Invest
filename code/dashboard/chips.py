@@ -14,6 +14,17 @@ def page():
     return FileResponse(Path(__file__).parent / "templates" / "chips.html")
 
 
+@router.get("/progress")
+def progress_page():
+    return FileResponse(Path(__file__).parent / "templates" / "chips_progress.html")
+
+
+@router.get("/progress/data")
+def progress_data():
+    from chips_progress import progress
+    return progress()
+
+
 @router.get("/data")
 def data(report: int = 0, window: int = 20):
     if report not in range(10) or window not in (5, 20, 60):
