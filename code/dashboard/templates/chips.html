@@ -17,13 +17,14 @@ small{color:#516a80}span{margin-left:12px;white-space:nowrap}#range{flex:1;min-w
 <main>
 <nav><a href="/">Invest Dashboard</a><a href="/tx-chips">下載進度</a><a href="/tx-chips/chart">指標圖表</a><strong>籌碼日報</strong></nav>
 <header><h1>台指期 · 日盤</h1><select id="report" aria-label="報表"></select>
+<select id="paint" aria-label="K 棒顏色"><option value="site">期天原始色階</option><option value="classic">傳統紅綠</option></select>
 <select id="avg" aria-label="均線"><option value="5">5 日均線</option><option value="20" selected>20 日均線</option><option value="60">60 日均線</option></select>
 <button id="sync">匯入本機下載檔</button></header>
 <section><input type="date" id="start" aria-label="起日">至<input type="date" id="end" aria-label="迄日">
 <button id="minus">縮小</button><button id="plus">放大</button><button id="all">全部</button>
 <input type="range" id="range" min="0" aria-label="平移"></section>
 <p id="status" role="status"></p><p id="info"></p><div id="legend"></div>
-<div id="charts"></div>
+<section id="palette" style="padding:10px 0 4px;gap:8px"></section><div id="charts"></div>
 <small>僅讀取本機 PostgreSQL。拖曳滑桿平移，移動游標同步查值。空白代表缺資料、衝突或樣本不足。日期為行情標籤，非發布時間。</small>
 </main>
 <script src="/static/chips.js"></script>

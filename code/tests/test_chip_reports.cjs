@@ -69,5 +69,18 @@ function feed(value,link=path,start=2000){
  assert.equal(run("batches.size"),1);
  success=true;await send();
  assert.equal(run("batches.size"),0);
+ const frame={period:"1D",report:reports[0],bodies:[[10,20,"ff3333"]]};
+ const other={...frame,report:reports[1]};
+ for(const item of [frame,other]){
+   const key=await run("signature('1D',"+JSON.stringify(item.report)+",[[10,20,'ff3333']])");
+   saved[key]={report:item.report,queued:1,symbol:"canvas",bar:item};
+ }
+ for(const report of reports.slice(0,2)){
+   await run("drain("+JSON.stringify(report)+")");
+   assert.equal(sent.report,report);
+   assert.equal(sent.schema,"invest.colors.v1");
+   assert.deepEqual(sent.bodies,frame.bodies);
+ }
+ assert.equal(run("batches.size"),0);
  console.log("OK automatic batches, restart, capped retry, shared data, hourly and daily partitions, resolution, stale, duplicates, conflicts, nulls, failed and completed downloads");
 })().catch(e=>{console.error(e);process.exitCode=1});

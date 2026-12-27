@@ -60,6 +60,9 @@ function render(){
     button.onclick=()=>drain(name);
     head.append(title,button); box.append(head);
     for(const [symbol,items] of groups){
+      if(symbol==="canvas"){
+        box.append("色階待核對 "+items.size+" 組");continue;
+      }
       const times=[...new Set(Array.from(items.values(),b=>b.time))].sort((a,b)=>a-b);
       const line=ui.createElement("p");
       line.textContent=(symbol==="TXAM-1"?"日盤主圖 ": "")+symbol+" · "+times.length+" 筆 · "+day(times[0])+" ～ "+day(times.at(-1))+
@@ -135,26 +138,30 @@ async function drain(preferred){
       if(!report)return;
       const groups=new Map(), done={};
       let count=0;
-      for(const [symbol,items] of batches.get(report)){
+      const queue=batches.get(report);
+      for(const [symbol,items] of queue){
+        if(symbol==="canvas"&&queue.size>1)continue;
         const part=new Map();
         for(const [key,row] of items){
           part.set(key,row);done[key]=1;
-          if(++count>=LIMIT)break;
+          if(++count>=LIMIT||symbol==='canvas')break;
         }
         groups.set(symbol,part);
         if(count>=LIMIT)break;
       }
       busy.add(report);
-      const snapshot=pack(report,groups);
+      const snapshot=groups.has("canvas")?
+        {schema:"invest.colors.v1",exportedAt:Date.now(),...groups.get("canvas").values().next().value}:
+        pack(report,groups);
       const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot)],{type:"application/json"}));
       note="自動下載中，請保持 F12 開啟";render();
       try{
         const ok=await chrome.runtime.sendMessage({report,url,stamp:snapshot.exportedAt});
         if(!ok)throw Error();
         await chrome.storage.local.set(done);
-        completed+=count;
+        if(!snapshot.bodies)completed+=count;
         failures=0;
-        note=(labels.get(report)||report)+" 已儲存 "+count+" 筆，等待本機匯入";
+        note=snapshot.bodies?report+" · "+snapshot.bodies.length+" 根色階已送核":(labels.get(report)||report)+" 已儲存 "+count+" 筆，等待本機匯入";
         await restore();
       }finally{URL.revokeObjectURL(url);busy.delete(report)}
     });
@@ -187,14 +194,50 @@ chrome.devtools.network.onRequestFinished.addListener(async req=>{
     try{await enqueue(name,symbol,rows)}
     catch{skipped++;note="本機暫存寫入失敗，請檢查可用空間"}
   }catch{skipped++;note="已略過未確認回應。請等報告載入完，再往歷史方向平移。"}
-  finally{pending--;render()}
+  finally{pending--;render();scheduleBodies()}
 });
 chrome.devtools.panels.create("Invest 日報","","panel.html",panel=>{
   panel.onShown.addListener(async win=>{
     ui=win.document;
-    ui.getElementById("refresh").onclick=async()=>{await context();render()};
-    await context();render();
+    ui.getElementById("refresh").onclick=async()=>{await context();render();scheduleBodies()};
+    await context();render();scheduleBodies();
   });
   panel.onHidden.addListener(()=>{ui=null});
 });
 context();
+// Only evaluate the public chart surface after a chart gesture or a report response.
+let bodyTimer, generation=0;
+const sample=()=>new Promise(resolve=>chrome.devtools.inspectedWindow.eval(
+  "("+readBodies.toString()+")()", (data,error)=>resolve(error?null:data)));
+function scheduleBodies(){
+  if(typeof readBodies!=="function")return;
+  clearTimeout(bodyTimer);
+  const token=++generation;
+  bodyTimer=setTimeout(async()=>{
+    if(pending)return;
+    try{
+      const first=await sample();
+      if(!first||!reports.includes(first.report)){
+        if(active){note="色階尚未確認，請將 K 棒放大並按確認目前報告";render()}
+        return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,500));
+      if(token!==generation||pending)return;
+      const frame=await sample();
+      if(token!==generation||!frame||JSON.stringify(first)!==JSON.stringify(frame))return;
+      const key=await signature(frame.period,frame.report,frame.bodies);
+      await locked(async()=>{
+        if((await chrome.storage.local.get(key))[key])return;
+        const item={queued:1,report:frame.report,symbol:"canvas",bar:frame};
+        await chrome.storage.local.set({[key]:item});
+        append(key,item);
+        note="已讀取 "+frame.bodies.length+" 根 K 棒色階，待本機核對時間";
+        render();schedule();
+      });
+    }catch{note="色階暫存失敗，請確認圖表和本機空間";render()}
+  },1700);
+}
+chrome.runtime.onMessage?.addListener((msg,sender)=>{
+  if(sender.id===chrome.runtime.id&&sender.tab?.id===chrome.devtools.inspectedWindow.tabId&&
+     msg?.type==="chart-settled")scheduleBodies();
+});

@@ -8,6 +8,7 @@ async function refresh(){
   const seq=++sequence, id=Number($("report").value);
   $("info").textContent="讀取本機資料中…";
   $("charts").replaceChildren();
+  $("palette").replaceChildren();
   $("legend").textContent="";
   data=null;
   try{
@@ -49,6 +50,26 @@ async function refresh(){
     range(d.dates.length-100,100);
   }catch{if(seq===sequence)$("info").textContent="無法讀取日報，請檢查本機資料庫。"}
 }
+const validColor=s=>/^[a-f0-9]{6}$/.test(s);
+function palette(){
+  const panel=$("palette");
+  panel.replaceChildren();
+  if($("paint").value!=="site")return;
+  const all=data.colors.filter(validColor);
+  const visible=data.colors.slice(left,left+size).filter(validColor).length;
+  panel.textContent="本段已核對 "+visible+" / "+size+" 根 · 全報表 "+all.length+" 根";
+  for(const hex of new Set(all)){
+    const dot=document.createElement("i");
+    dot.title="#"+hex;
+    dot.style.cssText="width:15px;height:15px;border-radius:3px;background:#"+hex;
+    panel.append(dot);
+  }
+  const note=document.createElement("small");
+  note.textContent="空心表示未核對或有衝突 · 待配對 "+data.pending+" 組 · 色碼衝突 "+
+    data.colors.filter(c=>c==="conflict").length+" 根";
+  panel.append(note);
+}
+$("paint").onchange=()=>range(left,size);
 function range(start,count){
   if(!data?.dates.length)return;
   size=Math.max(1,Math.min(count,data.dates.length));
@@ -57,11 +78,16 @@ function range(start,count){
   $("range").value=left;
   $("start").value=data.dates[left].slice(0,10);
   $("end").value=data.dates[left+size-1].slice(0,10);
+  palette();
   show(left+size-1);
 }
 function show(pos){
   const current=data.values[pos], rows=data.values.slice(left,left+size);
   $("legend").textContent=data.dates[pos]+"　"+["開","高","低","收","量"].map((s,i)=>s+" "+fmt(current[i])).join("　");
+  if($("paint").value==="site"){
+    const color=data.colors[pos];
+    $("legend").textContent+="　"+(validColor(color)?"#"+color.toUpperCase():color==="conflict"?"色碼衝突":"尚無核對色碼");
+  }
   for(const {canvas,labels} of panels){
     labels.forEach(({key,index,el})=>el.textContent=key+" "+fmt(current[index]));
     const w=canvas.clientWidth,h=labels.length?128:212,ratio=window.devicePixelRatio||1;
@@ -88,9 +114,17 @@ function show(pos){
     if(!labels.length){
       rows.forEach(([o,hi,lo,c],i)=>{
         if(o==null)return;
-        ctx.fillStyle=c>=o?"#d44558":"#00816c";
+        const site=$("paint").value==="site", hex=data.colors[left+i];
+        ctx.fillStyle=site?"#4a5568":c>=o?"#d44558":"#00816c";
         ctx.fillRect(x(i),y(hi),1,Math.max(1,y(lo)-y(hi)));
-        ctx.fillRect(x(i)-step*.32,y(Math.max(o,c)),Math.max(1,step*.64),Math.max(1,Math.abs(y(o)-y(c))));
+        const box=[Math.round(x(i)-step*.32),Math.round(y(Math.max(o,c))),Math.max(1,Math.round(step*.64)),Math.max(1,Math.round(Math.abs(y(o)-y(c))))];
+        if(site&&!validColor(hex)){
+          ctx.fillStyle="white";ctx.fillRect(...box);
+          ctx.strokeStyle="#95a4b5";ctx.strokeRect(...box);
+        }else{
+          if(site)ctx.fillStyle="#"+hex;
+          ctx.fillRect(...box);
+        }
       });
     }else labels.forEach(({index},k)=>{
       ctx.strokeStyle=colors[k];ctx.lineWidth=1.6;ctx.beginPath();

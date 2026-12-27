@@ -11,6 +11,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from common import db
+import chip_colors
 
 ROOT = Path.home() / "Downloads" / "Invest-Chips-Reports"
 REPORTS = "選擇權賣方熱度 選擇權買方熱度 選擇權價平和 三大法人持倉 大額交易人 散戶多空情緒 市場個股趨勢 振幅排行 壓盤力度 高低檔及MA乖離程度".split()
@@ -70,6 +71,7 @@ def sync(root=ROOT, *, paths=None):
               first_file text REFERENCES chip_reports.files(digest),
               PRIMARY KEY(period,symbol,stamp,val))""")
 
+        chip_colors.setup(conn)
         known = {r[0] for r in conn.execute("SELECT digest FROM chip_reports.files")}
         for path in (sorted(root.glob("*/*.json")) if paths is None else paths):
             name = path.parent.name
@@ -80,7 +82,19 @@ def sync(root=ROOT, *, paths=None):
                 digest = hashlib.sha256(raw).hexdigest()
                 if digest in known:
                     continue
-                batch = list(rows(json.loads(raw), name))
+                data = json.loads(raw)
+                if not isinstance(data, dict):
+                    raise ValueError("格式錯誤")
+                if data.get("schema") == "invest.colors.v1":
+                    with conn.transaction():
+                        if conn.execute("""INSERT INTO chip_reports.files(digest,report)
+                                VALUES(%s,%s) ON CONFLICT DO NOTHING RETURNING digest""",
+                                        (digest, name)).fetchone():
+                            chip_colors.record(conn, digest, data, name, REPORTS)
+                            result["files"] += 1
+                    known.add(digest)
+                    continue
+                batch = list(rows(data, name))
                 if not batch:
                     raise ValueError("空檔")
                 with conn.transaction():
@@ -97,6 +111,8 @@ def sync(root=ROOT, *, paths=None):
                     if conn.execute("""SELECT * FROM incoming EXCEPT SELECT period,symbol,stamp,val
                                        FROM chip_reports.bars LIMIT 1""").fetchone():
                         raise ValueError("讀回不符")
+                    if any(s == MAIN for _, s, _, _ in batch):
+                        chip_colors.resolve(conn, data["period"])
                 known.add(digest)
                 result["files"] += 1
                 result["added"] += added
@@ -197,7 +213,10 @@ def view(report, window):
     zone = timezone(timedelta(hours=8))
     dates = [datetime.fromtimestamp(t/1000, zone).strftime("%Y-%m-%d %H:%M" if report == 9 else "%Y-%m-%d")
              for t in frame.index]
-    return dict(names=REPORTS, dates=dates, plots=plots, note=note, conflicts=conflicts,
+    with connect() as conn:
+        colors, pending = chip_colors.read(conn, REPORTS[report], period)
+    mapped = [colors.get(t) if data.get(MAIN, {}).get(t) else None for t in frame.index]
+    return dict(colors=mapped, pending=pending, names=REPORTS, dates=dates, plots=plots, note=note, conflicts=conflicts,
                 values=json.loads(frame.to_json(orient="split"))["data"])
 
 
