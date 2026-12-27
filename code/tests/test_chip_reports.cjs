@@ -82,5 +82,37 @@ function feed(value,link=path,start=2000){
    assert.deepEqual(sent.bodies,frame.bodies);
  }
  assert.equal(run("batches.size"),0);
+ // Simulate delayed canvas checks independently of download timers.
+ const light={dataset:{}};
+ ctx.uiStub={getElementById:()=>light};
+ run("ui=uiStub;function readBodies(){}");
+ let samples=[],delay;
+ ctx.chrome.devtools.inspectedWindow.eval=(_,cb)=>cb(samples.shift());
+ ctx.setTimeout=(fn,ms)=>{callback=fn;delay=ms;return 1};
+ async function check(a,b,interrupt=false){
+   samples=[a,b];
+   run("scheduleBodies()");
+   assert.equal(delay,450);
+   const done=callback();
+   await Promise.resolve();
+   assert.equal(delay,500);
+   const finish=callback;
+   if(interrupt)run("invalidate()");
+   finish();
+   await done;
+   return light.dataset.state;
+ }
+ const fresh={...frame,bodies:[[3,12,"ff3333"]]};
+ assert.equal(await check(fresh,other),"wait");
+ assert.equal(delay,800);
+ assert.equal(await check(fresh,fresh,true),"wait");
+ assert.equal(run("batches.size"),0);
+ assert.equal(await check(fresh,fresh),"ready");
+ assert.match(light.textContent,/已暫存/);
+ assert.equal(await check(fresh,fresh),"ready");
+ assert.match(light.textContent,/已收過/);
+ ctx.chrome.storage.local.set=async()=>{throw Error()};
+ assert.equal(await check({...fresh,report:reports[2]},{...fresh,report:reports[2]}),"error");
+ console.log("OK stable, moving, changed, duplicate and failed color storage");
  console.log("OK automatic batches, restart, capped retry, shared data, hourly and daily partitions, resolution, stale, duplicates, conflicts, nulls, failed and completed downloads");
 })().catch(e=>{console.error(e);process.exitCode=1});

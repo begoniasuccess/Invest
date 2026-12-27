@@ -178,6 +178,7 @@ chrome.devtools.network.onRequestFinished.addListener(async req=>{
   const symbol=source(req.request.url);
   if(!symbol)return;
   pending++;
+  invalidate();
   try{
     const state=await context();
     if(!state)return;
@@ -198,8 +199,8 @@ chrome.devtools.network.onRequestFinished.addListener(async req=>{
 });
 chrome.devtools.panels.create("Invest 日報","","panel.html",panel=>{
   panel.onShown.addListener(async win=>{
-    ui=win.document;
-    ui.getElementById("refresh").onclick=async()=>{await context();render();scheduleBodies()};
+    ui=win.document;invalidate();
+    ui.getElementById("refresh").onclick=async()=>{moving=false;invalidate();await context();render();scheduleBodies()};
     await context();render();scheduleBodies();
   });
   panel.onHidden.addListener(()=>{ui=null});
@@ -209,35 +210,55 @@ context();
 let bodyTimer, generation=0;
 const sample=()=>new Promise(resolve=>chrome.devtools.inspectedWindow.eval(
   "("+readBodies.toString()+")()", (data,error)=>resolve(error?null:data)));
-function scheduleBodies(){
-  if(typeof readBodies!=="function")return;
-  clearTimeout(bodyTimer);
-  const token=++generation;
+let moving=false;
+function lamp(state,text){
+  const node=ui?.getElementById("signal");
+  if(node){node.dataset.state=state;node.textContent="● "+text}
+}
+function invalidate(){
+  if(bodyTimer!==undefined)clearTimeout(bodyTimer);
+  generation++;
+  lamp("wait","請稍候 · 等待圖表穩定");
+}
+function scheduleBodies(attempt=0){
+  invalidate();
+  if(typeof readBodies!=="function"||moving||pending)return;
+  const token=generation;
+  const current=()=>token===generation&&!pending&&!moving;
+  function retry(){
+    if(!current())return;
+    if(attempt<2)scheduleBodies(attempt+1);
+    else lamp("error","未確認色階 · 請放大 K 棒後按「確認目前報告」");
+  }
   bodyTimer=setTimeout(async()=>{
-    if(pending)return;
+    if(!current())return;
     try{
       const first=await sample();
-      if(!first||!reports.includes(first.report)){
-        if(active){note="色階尚未確認，請將 K 棒放大並按確認目前報告";render()}
-        return;
-      }
+      if(!current())return;
+      if(!first||!reports.includes(first.report))return retry();
       await new Promise(resolve=>setTimeout(resolve,500));
-      if(token!==generation||pending)return;
+      if(!current())return;
       const frame=await sample();
-      if(token!==generation||!frame||JSON.stringify(first)!==JSON.stringify(frame))return;
+      if(!current())return;
+      if(!frame||JSON.stringify(first)!==JSON.stringify(frame))return retry();
       const key=await signature(frame.period,frame.report,frame.bodies);
       await locked(async()=>{
-        if((await chrome.storage.local.get(key))[key])return;
-        const item={queued:1,report:frame.report,symbol:"canvas",bar:frame};
-        await chrome.storage.local.set({[key]:item});
-        append(key,item);
-        note="已讀取 "+frame.bodies.length+" 根 K 棒色階，待本機核對時間";
-        render();schedule();
+        if(!current())return;
+        const saved=(await chrome.storage.local.get(key))[key];
+        if(!current())return;
+        if(!saved){
+          const item={queued:1,report:frame.report,symbol:"canvas",bar:frame};
+          await chrome.storage.local.set({[key]:item});
+          append(key,item);
+          schedule();
+        }
+        if(current())lamp("ready","可往左滑 · "+frame.report+" "+frame.bodies.length+" 根色階"+(saved?"已收過":"已暫存"));
       });
-    }catch{note="色階暫存失敗，請確認圖表和本機空間";render()}
-  },1700);
+    }catch{if(current())lamp("error","色階暫存失敗 · 請檢查圖表和本機空間")}
+  },attempt?800:450);
 }
 chrome.runtime.onMessage?.addListener((msg,sender)=>{
-  if(sender.id===chrome.runtime.id&&sender.tab?.id===chrome.devtools.inspectedWindow.tabId&&
-     msg?.type==="chart-settled")scheduleBodies();
+  if(sender.id!==chrome.runtime.id||sender.tab?.id!==chrome.devtools.inspectedWindow.tabId)return;
+  if(msg?.type==="chart-moving"){moving=true;invalidate()}
+  if(msg?.type==="chart-settled"){moving=false;scheduleBodies()}
 });

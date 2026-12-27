@@ -5,8 +5,13 @@ header,section{display:flex;align-items:center;justify-content:space-between;gap
 article{padding:12px;border:1px solid #8797a380;border-radius:10px;margin:10px 0}
 button{background:#087365;color:white;border:0;border-radius:6px;padding:8px 14px;cursor:pointer}
 button:disabled{opacity:.5}small{opacity:.8}p{overflow-wrap:anywhere;margin:5px 0}
+#signal{position:sticky;top:0;z-index:1;background:#744900;color:white;padding:8px 12px;border-radius:8px;font-weight:700}
+#signal[data-state=ready]{background:#00664d}
+#signal[data-state=error]{background:#992f27}
 </style>
 <header><b>Invest ／ 籌碼日報</b><button id="refresh">確認目前報告</button></header>
+<p id="signal" role="status">● 等待圖表</p>
+<small>綠燈只表示目前畫面色階已暫存或已收過。日期配對與入庫請看 Dashboard。</small>
 <p id="status"></p>
 <small>在期天選取報告，等圖表載入後往歷史方向平移。收日盤日 K 和 60 分 K。買賣熱度共用一份，價平和另需熱度檔。切換前請等載入完成。</small>
 <p><b>自動下載，每檔最多 2,000 筆。待送資料下次開啟會續傳。下載完成後自動通知本機匯入，圖示出現 ! 請至 Dashboard 檢查。</b></p>
