@@ -26,6 +26,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
 // Keep download acknowledgement independent of import errors (never redownload).
 function notifyImport(){
   const status=ok=>{
+    if(!ok)chrome.runtime.sendMessage({type:"chips-import-error"}).catch(()=>{});
     chrome.action?.setBadgeText({text:ok?"":"!"});
     chrome.action?.setTitle({title:ok?"Invest · 已處理下載通知":"已下載，請在 Dashboard 檢查或手動匯入"});
   };

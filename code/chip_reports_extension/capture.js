@@ -167,7 +167,7 @@ async function drain(preferred){
     });
     if(batches.size)schedule(1800);
   }catch{
-    failures++;
+    stopAuto("下載未確認");failures++;
     note=failures>=3?"已暫停，請檢查下載權限並按立即重試":"下載未確認，保留待送列，稍後重試";
     schedule(10000*failures);
   }finally{render()}
@@ -181,7 +181,7 @@ chrome.devtools.network.onRequestFinished.addListener(async req=>{
   invalidate();
   try{
     const state=await context();
-    if(!state)return;
+    if(!state){stopAuto("無法確認報表");return}
     const start=Date.parse(req.startedDateTime);
     if(!(start>=state.since)||req.response.status!==200)throw Error();
     const rows=await new Promise((resolve,reject)=>req.getContent((body,encoding)=>{
@@ -189,21 +189,22 @@ chrome.devtools.network.onRequestFinished.addListener(async req=>{
     }));
     const after=await context();
     if(after?.name!==state.name||after.since!==state.since)throw Error();
-    if(!rows.length){note="本次未收到歷史列";return}
+    if(!rows.length){stopAuto("沒有歷史資料");note="本次未收到歷史列";return}
     const name=bucket(symbol,req.request.url,state.name);
     if(!name)throw Error();
     try{await enqueue(name,symbol,rows)}
-    catch{skipped++;note="本機暫存寫入失敗，請檢查可用空間"}
-  }catch{skipped++;note="已略過未確認回應。請等報告載入完，再往歷史方向平移。"}
+    catch{stopAuto("歷史資料處理異常");skipped++;note="本機暫存寫入失敗，請檢查可用空間"}
+  }catch{stopAuto("歷史資料處理異常");skipped++;note="已略過未確認回應。請等報告載入完，再往歷史方向平移。"}
   finally{pending--;render();scheduleBodies()}
 });
 chrome.devtools.panels.create("Invest 日報","","panel.html",panel=>{
   panel.onShown.addListener(async win=>{
     ui=win.document;invalidate();showCounts();
-    ui.getElementById("refresh").onclick=async()=>{moving=false;invalidate();await context();render();scheduleBodies()};
+    ui.getElementById("auto").onclick=toggleAuto;
+    ui.getElementById("refresh").onclick=async()=>{stopAuto("已手動確認");moving=false;invalidate();await context();render();scheduleBodies()};
     await context();render();scheduleBodies();
   });
-  panel.onHidden.addListener(()=>{ui=null});
+  panel.onHidden.addListener(()=>{stopAuto("已離開面板");ui=null});
 });
 context();
 // Only evaluate the public chart surface after a chart gesture or a report response.
@@ -234,12 +235,14 @@ async function saveFrame(frame){
   finally{saving--;showCounts()}
 }
 chrome.devtools.network.onNavigated?.addListener(()=>{
-  moving=false;invalidate();
+  stopAuto("頁面已切換");moving=false;invalidate();
   active="";
   render();
   lamp("wait","頁面已切換 · 等待圖表或按確認目前報告");
 });
 function lamp(state,text){
+  if(state==="error")stopAuto(text);
+  if(state!=="ready")waitAuto();
   const node=ui?.getElementById("signal");
   if(node){node.dataset.state=state;node.textContent="● "+text}
 }
@@ -278,11 +281,14 @@ function scheduleBodies(attempt=0){
       if(!current())return;
       if(!linked)return lamp("error","已收錄，但滑動監聽未連線 · 請重新開啟籌碼日報分頁及 F12");
       lamp("ready","可往左滑 · "+frame.report+" "+frame.bodies.length+" 根色階"+(saved?"已收過":"已暫存"));
-    }catch{if(current())lamp("error","色階暫存失敗 · 請檢查圖表和本機空間")}
+      acceptAuto(frame);
+    }catch{stopAuto("色階暫存失敗");if(current())lamp("error","色階暫存失敗 · 請檢查圖表和本機空間")}
   },attempt?800:450);
 }
 chrome.runtime.onMessage?.addListener((msg,sender)=>{
+  if(sender.id===chrome.runtime.id&&msg?.type==="chips-import-error")stopAuto("本機匯入通知異常");
   if(sender.id!==chrome.runtime.id||sender.tab?.id!==chrome.devtools.inspectedWindow.tabId)return;
+  if(msg?.type==="chart-manual")stopAuto("手動操作圖表");
   if(msg?.type==="chart-moving"){moving=true;invalidate()}
   if(msg?.type==="chart-settled"){moving=false;scheduleBodies()}
 });

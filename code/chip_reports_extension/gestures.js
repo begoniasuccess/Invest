@@ -3,6 +3,11 @@
 const attached=new WeakSet();
 let settle;
 let moving=false;
+function manual(event){
+  if(event.isTrusted&&chrome.runtime?.id)chrome.runtime.sendMessage({type:"chart-manual"}).catch(()=>{});
+}
+document.addEventListener("pointerdown",manual,true);
+document.addEventListener("visibilitychange",event=>{if(document.hidden){manual(event);start()}else signal()});
 function start(){
   clearTimeout(settle);
   if(!moving && chrome.runtime?.id)chrome.runtime.sendMessage({type:"chart-moving"}).catch(()=>{});
@@ -22,6 +27,7 @@ function attach(){
     if(!doc)return false;
     if(attached.has(doc))return true;
     attached.add(doc);
+    for(const type of ["pointerdown","wheel","keydown"])doc.addEventListener(type,manual,true);
     doc.addEventListener("pointerdown",start,true);
     doc.addEventListener("keydown",start,true);
     for(const event of ["pointercancel","pointerup","wheel","keyup"])doc.addEventListener(event,signal,{capture:true,passive:true});

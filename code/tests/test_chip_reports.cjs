@@ -19,6 +19,7 @@ const ctx=vm.createContext({setTimeout(fn){callback=fn},clearTimeout(){callback=
  runtime:{getURL:s=>s,async sendMessage(msg){sent=JSON.parse(await (await fetch(msg.url)).text());return success}}
 }});
 vm.runInContext(read("format.js"),ctx);
+vm.runInContext(read("auto.js"),ctx);
 vm.runInContext(read("capture.js"),ctx);
 const run=code=>vm.runInContext(code,ctx);
 function feed(value,link=path,start=2000){
@@ -86,7 +87,7 @@ function feed(value,link=path,start=2000){
  const light={dataset:{}},counter={};
  let linked=true;
  ctx.chrome.runtime.sendMessage=async msg=>msg.type==="check-chart"&&linked;
- ctx.uiStub={getElementById:id=>id==="captures"?counter:light};
+ ctx.uiStub={getElementById:id=>id==="captures"?counter:id==="signal"?light:null};
  run("ui=uiStub;function readBodies(){}");
  let samples=[],delay;
  ctx.chrome.devtools.inspectedWindow.eval=(_,cb)=>cb(samples.shift());
@@ -170,6 +171,44 @@ function feed(value,link=path,start=2000){
  assert.equal(hooks,initial*2);
  tabs.sendMessage=async()=>{throw Error()};
  assert.equal(await ping(),false);
+ // Exercise automatic mode with a virtual clock, without sending any site requests.
+ run("ui=null;batches.clear();failures=0;pending=0");
+ const view=n=>({...frame,bodies:Array.from({length:40},(_,i)=>[1,2,String(n+i)])});
+ ctx.view=view;
+ let moves=0;
+ ctx.chrome.devtools.inspectedWindow.eval=(expr,cb)=>{
+   if(expr.includes("panHistory")){moves++;cb(true)}
+   else cb(run("readyFrame"));
+ };
+ run("acceptAuto(view(1000));toggleAuto()");
+ assert.equal(delay,5000);
+ run("batches.set('busy',new Map())");
+ callback();
+ assert.equal(moves,0);
+ run("batches.clear()");
+ for(let i=1;i<=20;i++){
+   callback();await Promise.resolve();await Promise.resolve();
+   assert.equal(moves,i);
+   run("acceptAuto(view("+(1000-20*i)+"))");
+ }
+ assert.equal(run("autoRun"),null);
+ assert.match(run("autoStatus"),/本輪完成/);
+ run("toggleAuto();lamp('error','test')");
+ assert.equal(run("autoRun"),null);
+ for(const next of [0,100]){
+   run("acceptAuto(view(0));toggleAuto()");
+   callback();await Promise.resolve();await Promise.resolve();
+   run("acceptAuto(view("+next+"))");
+   assert.equal(run("autoRun"),null);
+   assert.match(run("autoStatus"),next?/重疊/:/未前進/);
+ }
+ run("toggleAuto();invalidate()");
+ assert.equal(delay,30000);
+ callback();
+ assert.equal(run("autoRun"),null);
+ run("acceptAuto(view(0));toggleAuto();toggleAuto()");
+ assert.equal(run("autoRun"),null);
+ console.log("OK auto: queue, 20 advances, red, stalled, overlap, timeout, pause");
  console.log("OK stable, moving, changed, duplicate and failed color storage");
  console.log("OK automatic batches, restart, capped retry, shared data, hourly and daily partitions, resolution, stale, duplicates, conflicts, nulls, failed and completed downloads");
 })().catch(e=>{console.error(e);process.exitCode=1});
