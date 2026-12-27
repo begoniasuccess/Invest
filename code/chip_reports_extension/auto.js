@@ -11,6 +11,13 @@ function panHistory(report,action="pan"){
   const rect=plot.getBoundingClientRect(),x=rect.left+rect.width*(zoom ? .55 : .2),y=rect.top+rect.height*.4;
   const canvas=d.elementFromPoint(x,y);
   if(canvas?.tagName!=="CANVAS"||rect.height<100)return false;
+  if(action==="deselect"){
+    if(!d.body||d.activeElement!==d.body||d.querySelector('[role="dialog"]'))return false;
+    for(const type of ["keydown","keyup"])d.body.dispatchEvent(new w.KeyboardEvent(type,{
+      key:"Escape",code:"Escape",keyCode:27,which:27,bubbles:true,cancelable:true
+    }));
+    return true;
+  }
   if(zoom){
     canvas.dispatchEvent(new w.WheelEvent("wheel",{view:w,bubbles:true,cancelable:true,
       clientX:x,clientY:y,deltaY:-120}));
@@ -78,19 +85,21 @@ function nextAuto(run){
   }).catch(()=>{if(run===autoRun)stopAuto("無法檢查圖表")});
 }
 // Retain the last verified frame and the same watchdog across all adjustments.
-function retryPosition(){
+function retryPosition(blocked=false){
   const run=autoRun;
   if(!run?.previous||run.rechecking||moving||pending)return false;
-  const action=run.adjustments===0?"nudge":"zoom";
+  const action=blocked&&!run.deselected?"deselect":!run.nudged?"nudge":"zoom";
   if(run.adjustments>=3||run.totalAdjustments>=6||action==="zoom"&&run.totalZooms>=4){
     lamp("error","已達微調或放大上限，請檢查目前色階");
     return true;
   }
   run.adjustments++;run.totalAdjustments++;
+  if(action==="deselect")run.deselected=true;
+  if(action==="nudge")run.nudged=true;
   if(action==="zoom")run.totalZooms++;
   invalidate();
   const token=generation;
-  const label=action==="nudge"?"水平微調":"放大";
+  const label=action==="deselect"?"取消圖表選取":action==="nudge"?"水平微調":"放大";
   autoStatus="自動"+label+" · 本步 "+run.adjustments+" / 3 · 本輪 "+run.totalAdjustments+" / 6";showAuto();
   chrome.devtools.inspectedWindow.eval("("+panHistory.toString()+")("+JSON.stringify(run.report)+","+JSON.stringify(action)+")",(ok,error)=>{
     if(autoRun!==run||generation!==token)return;
@@ -145,6 +154,7 @@ function acceptAuto(frame){
     if(!overlap||((run.adjustments||uniform)&&!alignedOverlap(a,b)))
       return lamp("error","相鄰色階未確認重疊，已暫停");
     run.adjustments=0;
+    run.deselected=run.nudged=false;
     run.previous=null;
     if(++run.count>=20)return stopAuto("本輪完成");
   }

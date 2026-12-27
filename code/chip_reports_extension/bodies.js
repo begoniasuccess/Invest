@@ -22,7 +22,18 @@ function readBodies(){
       const i=4*(y*w+x),k=p[i]*65536+p[i+1]*256+p[i+2];
       if(p[i+3]!==255||!rgb.has(k))continue;
       if(top<0){top=y;color=k}
-      if(color!==k||end>=0&&y!==end+1)return;
+      if(color!==k||end>=0&&y!==end+1){
+        // A blue selection handle can split a single gray body. Never bridge the gap.
+        if(id===3&&color===0x999999&&k===color&&y-end>=6&&y-end<=22){
+          let blue=0;
+          for(let row=end+1;row<y;row++)for(let col=Math.max(0,x-10);col<=Math.min(w-1,x+10);col++){
+            const j=4*(row*w+col);
+            if(p[j]>=60&&p[j]<=70&&p[j+1]>=150&&p[j+1]<=158&&p[j+2]>=228&&p[j+2]<=236&&p[j+3]===255)blue++;
+          }
+          if(blue>=3)return {selectionBlocked:true};
+        }
+        return;
+      }
       end=y;
     }
     if(top<0)continue;

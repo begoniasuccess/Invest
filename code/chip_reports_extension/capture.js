@@ -265,22 +265,22 @@ function scheduleBodies(attempt=0){
   if(typeof readBodies!=="function"||moving||pending)return;
   const token=generation;
   const current=()=>token===generation&&!pending&&!moving;
-  function retry(){
+  function retry(blocked=false){
     if(!current())return;
     if(attempt<2)scheduleBodies(attempt+1);
-    else if(!retryPosition())lamp("error","未確認色階 · 請放大 K 棒後按「確認目前報告」");
+    else if(!retryPosition(blocked))lamp("error",blocked?"請取消 K 棒選取後重新確認":"未確認色階 · 請放大 K 棒後按「確認目前報告」");
   }
   bodyTimer=setTimeout(async()=>{
     if(!current())return;
     try{
       const first=await sample();
       if(!current())return;
-      if(!first||!reports.includes(first.report))return retry();
+      if(!first||!reports.includes(first.report))return retry(first?.selectionBlocked===true);
       await new Promise(resolve=>setTimeout(resolve,500));
       if(!current())return;
       const frame=await sample();
       if(!current())return;
-      if(!frame||JSON.stringify(first)!==JSON.stringify(frame))return retry();
+      if(!frame||JSON.stringify(first)!==JSON.stringify(frame))return retry(frame?.selectionBlocked===true);
       const saved=await saveFrame(frame);
       if(!current())return;
       // Old tabs can retain a disconnected content script after extension reload.

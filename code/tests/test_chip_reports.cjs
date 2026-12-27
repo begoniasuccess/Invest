@@ -2,7 +2,7 @@ const assert=require("node:assert/strict"), fs=require("node:fs"), vm=require("n
 const read=name=>fs.readFileSync(require.resolve("../chip_reports_extension/"+name),"utf8");
 const {source,decode,reports}=require("../chip_reports_extension/format");
 // Synthetic chart: settlement line splits a five-pixel rectangle into two pairs.
-function canvasFrame(marker=true,wrong=false){
+function canvasFrame(marker=true,wrong=false,handle=null){
  const width=210,height=64,data=new Uint8ClampedArray(width*height*4);
  const put=(x,y,k)=>data.set([k>>16,(k>>8)&255,k&255,255],4*(y*width+x));
  for(let j=0;j<25;j++){
@@ -12,12 +12,18 @@ function canvasFrame(marker=true,wrong=false){
  }
  for(let y=0;y<height;y++)put(77,y,marker?0xdddede:0xfbfcfd);
  if(wrong)put(79,14,0xff3333);
+ if(handle!==null){
+   for(let y=5;y<=21;y++)put(3,y,y<7||y>=18?0x999999:0xfbfcfd);
+   if(handle)for(let y=9;y<13;y++)put(4,y,0x3f99e8);
+ }
  const canvas={width,height,clientWidth:width,getContext:()=>({getImageData:()=>({data})})};
  const doc={body:{innerText:"三大法人市場熱度 台指期(日盤)1天TFE"},querySelectorAll:()=>[canvas]};
  const document={querySelector:q=>q==="h2"?{innerText:reports[3]}:{contentDocument:doc}};
  const location={origin:"https://alpha.futures-ai.com",pathname:"/chips-report"};
  return vm.runInNewContext(read("bodies.js")+";readBodies()",{document,location});
 }
+assert.equal(canvasFrame(true,false,true).selectionBlocked,true);
+assert.equal(canvasFrame(true,false,false),undefined);
 const result=canvasFrame();
 assert.equal(result.bodies.length,25);
 assert.deepEqual([...result.bodies[9]],[14,14,"999999"]);
@@ -268,7 +274,7 @@ function feed(value,link=path,start=2000){
  assert.deepEqual(actions,[84,84,-120,-120]);
  assert.equal(run("autoRun"),null);
  assert.equal(run("readyFrame"),null);
- for(const limit of ["totalAdjustments=6","totalZooms=4;autoRun.adjustments=1"]){
+ for(const limit of ["totalAdjustments=6","totalZooms=4;autoRun.adjustments=1;autoRun.nudged=true"]){
    run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);autoRun."+limit+";retryPosition()");
    assert.equal(run("autoRun"),null);
    assert.equal(actions.length,4);
@@ -277,6 +283,18 @@ function feed(value,link=path,start=2000){
  assert.equal(run("autoRun"),null);
  assert.match(run("autoStatus"),/重疊/);
  assert.equal(run("alignedOverlap(gray(80).bodies,gray(80).bodies)"),false);
+ const body={dispatchEvent:e=>actions.push(e.key+e.type)};
+ Object.assign(chart.contentDocument,{body,activeElement:body,querySelector:()=>null});
+ chart.contentWindow.KeyboardEvent=EventStub;
+ run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);retryPosition(true);retryPosition(true)");
+ assert.deepEqual(actions.slice(-3),["Escapekeydown","Escapekeyup",84]);
+ run("acceptAuto(gray(60))");
+ assert.equal(run("autoRun.count"),1);
+ chart.contentDocument.activeElement={};
+ run("autoRun.previous=gray(60);retryPosition(true)");
+ assert.equal(run("autoRun"),null);
+ assert.equal(actions.at(-1),84);
+ console.log("OK selection obstruction, one deselection, focus guard");
  console.log("OK nudge before zoom, step and round limits, gray overlap, missing segment");
  // Empty indicators never determine the boundary of the price series.
  ctx.chrome.devtools.inspectedWindow.eval=(_,cb)=>cb({name:reports[0],since:1000});
