@@ -83,8 +83,10 @@ function feed(value,link=path,start=2000){
  }
  assert.equal(run("batches.size"),0);
  // Simulate delayed canvas checks independently of download timers.
- const light={dataset:{}};
- ctx.uiStub={getElementById:()=>light};
+ const light={dataset:{}},counter={};
+ let linked=true;
+ ctx.chrome.runtime.sendMessage=async msg=>msg.type==="check-chart"&&linked;
+ ctx.uiStub={getElementById:id=>id==="captures"?counter:light};
  run("ui=uiStub;function readBodies(){}");
  let samples=[],delay;
  ctx.chrome.devtools.inspectedWindow.eval=(_,cb)=>cb(samples.shift());
@@ -111,8 +113,63 @@ function feed(value,link=path,start=2000){
  assert.match(light.textContent,/已暫存/);
  assert.equal(await check(fresh,fresh),"ready");
  assert.match(light.textContent,/已收過/);
+ assert.match(counter.textContent,/成功擷取 1 個新畫面 .*已收過 1 次/);
+ linked=false;
+ assert.equal(await check(fresh,fresh),"error");
+ assert.match(light.textContent,/監聽未連線/);
+ linked=true;
+ // Block the previous frame on a download lock and start the next gesture.
+ const request=ctx.navigator.locks.request;
+ let release,entered;
+ const blocked=new Promise(resolve=>{entered=resolve});
+ ctx.navigator.locks.request=(_,fn)=>new Promise(resolve=>{
+   release=()=>resolve(fn());entered();
+ });
+ const middle={...fresh,report:reports[3]};
+ const waiting=check(middle,middle);
+ await blocked;
+ assert.equal(run("saving"),1);
+ run("invalidate()");
+ release();
+ assert.equal(await waiting,"wait");
+ assert.equal(run("saving"),0);
+ assert.equal(run("captured"),2);
+ assert.equal(run("batches.size"),2);
+ ctx.navigator.locks.request=request;
+ assert.equal(await check(middle,middle),"ready");
+ assert.match(light.textContent,/已收過/);
  ctx.chrome.storage.local.set=async()=>{throw Error()};
  assert.equal(await check({...fresh,report:reports[2]},{...fresh,report:reports[2]}),"error");
+ assert.equal(run("failedFrames"),1);
+ assert.equal(run("captured"),2);
+ // Verify the service worker checks the exact inspected tab and the current iframe.
+ let worker,listener,doc=null;
+ const runtime={id:"local",getURL:name=>"local/"+name,onMessage:{addListener:fn=>{worker=fn}}};
+ const tabs={sendMessage:async(id,msg,opt)=>{
+   assert.equal(id,42);assert.equal(opt.frameId,0);
+   return new Promise(resolve=>listener(msg,{id:"local"},resolve));
+ }};
+ vm.runInNewContext(read("download.js"),{chrome:{runtime,tabs},importScripts(){}});
+ vm.runInNewContext(read("gestures.js"),{
+   chrome:{runtime:{...runtime,onMessage:{addListener:fn=>{listener=fn}}}},
+   document:{querySelector:()=>({contentDocument:doc}),addEventListener(){}},
+   window:{addEventListener(){}},location:{pathname:"/chips-report"}
+ });
+ const ping=()=>new Promise(resolve=>worker({type:"check-chart",tabId:42},
+   {id:"local",url:"local/devtools.html"},resolve));
+ assert.equal(await ping(),false);
+ let hooks=0;
+ doc={addEventListener(){hooks++}};
+ assert.equal(await ping(),true);
+ const initial=hooks;
+ assert.ok(initial>0);
+ assert.equal(await ping(),true);
+ assert.equal(hooks,initial);
+ doc={addEventListener(){hooks++}};
+ assert.equal(await ping(),true);
+ assert.equal(hooks,initial*2);
+ tabs.sendMessage=async()=>{throw Error()};
+ assert.equal(await ping(),false);
  console.log("OK stable, moving, changed, duplicate and failed color storage");
  console.log("OK automatic batches, restart, capped retry, shared data, hourly and daily partitions, resolution, stale, duplicates, conflicts, nulls, failed and completed downloads");
 })().catch(e=>{console.error(e);process.exitCode=1});

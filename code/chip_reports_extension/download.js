@@ -12,8 +12,13 @@ async function download({url,report,stamp}){
   return false;
 }
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-  if(sender.id!==chrome.runtime.id||sender.url!==chrome.runtime.getURL("devtools.html")||
-    !reports.includes(msg?.report)||!Number.isSafeInteger(msg.stamp)||
+  if(sender.id!==chrome.runtime.id||sender.url!==chrome.runtime.getURL("devtools.html"))return;
+  if(msg?.type==="check-chart"&&Number.isInteger(msg.tabId)){
+    chrome.tabs.sendMessage(msg.tabId,{type:"check-chart"},{frameId:0})
+      .then(ok=>reply(ok===true),()=>reply(false));
+    return true;
+  }
+  if(!reports.includes(msg?.report)||!Number.isSafeInteger(msg.stamp)||
     typeof msg.url!=="string"||!msg.url.startsWith("blob:"+chrome.runtime.getURL("")))return;
   download(msg).then(reply,()=>reply(false));
   return true;

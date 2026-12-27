@@ -19,14 +19,25 @@ function signal(){
 function attach(){
   try{
     const doc=document.querySelector("iframe")?.contentDocument;
-    if(!doc||attached.has(doc))return;
+    if(!doc)return false;
+    if(attached.has(doc))return true;
     attached.add(doc);
     doc.addEventListener("pointerdown",start,true);
+    doc.addEventListener("keydown",start,true);
     for(const event of ["pointercancel","pointerup","wheel","keyup"])doc.addEventListener(event,signal,{capture:true,passive:true});
+    return true;
   }catch{/* Cross-origin frames are not supported. */}
 }
+chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+  if(sender.id===chrome.runtime.id&&msg?.type==="check-chart")
+    reply(location.pathname==="/chips-report"&&attach()===true);
+});
+window.addEventListener("pagehide",start);
+window.addEventListener("pageshow",signal);
 document.addEventListener("pointerup",()=>{if(moving)signal()},true);
 document.addEventListener("click",signal,true);
+document.addEventListener("keydown",start,true);
+document.addEventListener("keyup",signal,true);
 document.addEventListener("load",e=>{if(e.target.tagName==="IFRAME"){attach();signal()}},true);
 document.addEventListener("change",()=>{attach();signal()},true);
 window.addEventListener("resize",signal);

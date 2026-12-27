@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Invest 籌碼日報",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "action": { "default_title": "Invest · 本機下載匯入" },
   "description": "在籌碼日報頁被動接收日線與 60 分 K，共用來源合併，依報告自動分批下載至本機。",
   "content_scripts": [{"matches":["https://alpha.futures-ai.com/chips-report*"],"js":["gestures.js"]}],

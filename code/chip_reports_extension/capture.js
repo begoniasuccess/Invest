@@ -199,7 +199,7 @@ chrome.devtools.network.onRequestFinished.addListener(async req=>{
 });
 chrome.devtools.panels.create("Invest 日報","","panel.html",panel=>{
   panel.onShown.addListener(async win=>{
-    ui=win.document;invalidate();
+    ui=win.document;invalidate();showCounts();
     ui.getElementById("refresh").onclick=async()=>{moving=false;invalidate();await context();render();scheduleBodies()};
     await context();render();scheduleBodies();
   });
@@ -210,7 +210,35 @@ context();
 let bodyTimer, generation=0;
 const sample=()=>new Promise(resolve=>chrome.devtools.inspectedWindow.eval(
   "("+readBodies.toString()+")()", (data,error)=>resolve(error?null:data)));
-let moving=false;
+let moving=false, captured=0, repeated=0, saving=0, failedFrames=0;
+function showCounts(){
+  const node=ui?.getElementById("captures");
+  if(node)node.textContent="本次成功擷取 "+captured+" 個新畫面 ｜ 已收過 "+repeated+
+    " 次 ｜ 寫入中 "+saving+" ｜ 寫入失敗 "+failedFrames;
+}
+async function saveFrame(frame){
+  // A verified pair belongs to the queue even if another gesture starts while waiting.
+  saving++;showCounts();
+  try{
+    const key=await signature(frame.period,frame.report,frame.bodies);
+    return await locked(async()=>{
+      if((await chrome.storage.local.get(key))[key]){repeated++;return true}
+      const item={queued:1,report:frame.report,symbol:"canvas",bar:frame};
+      await chrome.storage.local.set({[key]:item});
+      captured++;
+      append(key,item);
+      schedule();
+      return false;
+    });
+  }catch(error){failedFrames++;throw error}
+  finally{saving--;showCounts()}
+}
+chrome.devtools.network.onNavigated?.addListener(()=>{
+  moving=false;invalidate();
+  active="";
+  render();
+  lamp("wait","頁面已切換 · 等待圖表或按確認目前報告");
+});
 function lamp(state,text){
   const node=ui?.getElementById("signal");
   if(node){node.dataset.state=state;node.textContent="● "+text}
@@ -241,19 +269,15 @@ function scheduleBodies(attempt=0){
       const frame=await sample();
       if(!current())return;
       if(!frame||JSON.stringify(first)!==JSON.stringify(frame))return retry();
-      const key=await signature(frame.period,frame.report,frame.bodies);
-      await locked(async()=>{
-        if(!current())return;
-        const saved=(await chrome.storage.local.get(key))[key];
-        if(!current())return;
-        if(!saved){
-          const item={queued:1,report:frame.report,symbol:"canvas",bar:frame};
-          await chrome.storage.local.set({[key]:item});
-          append(key,item);
-          schedule();
-        }
-        if(current())lamp("ready","可往左滑 · "+frame.report+" "+frame.bodies.length+" 根色階"+(saved?"已收過":"已暫存"));
-      });
+      const saved=await saveFrame(frame);
+      if(!current())return;
+      // Old tabs can retain a disconnected content script after extension reload.
+      const linked=await chrome.runtime.sendMessage({
+        type:"check-chart",tabId:chrome.devtools.inspectedWindow.tabId
+      }).catch(()=>false);
+      if(!current())return;
+      if(!linked)return lamp("error","已收錄，但滑動監聽未連線 · 請重新開啟籌碼日報分頁及 F12");
+      lamp("ready","可往左滑 · "+frame.report+" "+frame.bodies.length+" 根色階"+(saved?"已收過":"已暫存"));
     }catch{if(current())lamp("error","色階暫存失敗 · 請檢查圖表和本機空間")}
   },attempt?800:450);
 }
