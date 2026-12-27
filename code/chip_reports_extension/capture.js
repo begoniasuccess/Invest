@@ -281,6 +281,18 @@ function scheduleBodies(attempt=0){
       const frame=await sample();
       if(!current())return;
       if(!frame||JSON.stringify(first)!==JSON.stringify(frame))return retry(frame?.selectionBlocked===true);
+      if(frame.emptyGray){
+        lamp("wait","整屏灰棒且附圖無有效讀值 · 3 秒後複查");
+        await new Promise(resolve=>setTimeout(resolve,3000));
+        if(!current())return;
+        const check=await sample();
+        if(!current())return;
+        if(JSON.stringify(check)!==JSON.stringify(frame))return retry(false);
+        const reason=frame.report+" · 連續 "+frame.bodies.length+" 根灰棒且附圖無有效讀值，疑似資料起點，已停止";
+        stopAuto(reason);
+        lamp("wait",reason);
+        return;
+      }
       const saved=await saveFrame(frame);
       if(!current())return;
       // Old tabs can retain a disconnected content script after extension reload.

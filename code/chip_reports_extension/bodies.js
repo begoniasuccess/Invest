@@ -14,7 +14,7 @@ function readBodies(){
   const palette=(id===8?"43a047 d42f2f ffcc00 999999":id>=6?"38a169 e53e3e":
     id===2?"ff3333 999999 0066ff ff6600 00aaff":id===5?"03c8a7 00aaff 0055ff ff6600 ff3333 ffcc00":
     "0066ff 00aaff 2ba7ab ffcc00 ff6600 ff3333").split(" ");
-  if(id===3)palette.push("999999");
+  if(id<6&&!palette.includes("999999"))palette.push("999999");
   const rgb=new Set(palette.map(k=>parseInt(k,16))), runs=[];
   for(let x=0;x<w;x++){
     let top=-1,end=-1,color;
@@ -24,7 +24,7 @@ function readBodies(){
       if(top<0){top=y;color=k}
       if(color!==k||end>=0&&y!==end+1){
         // A blue selection handle can split a single gray body. Never bridge the gap.
-        if(id===3&&color===0x999999&&k===color&&y-end>=6&&y-end<=22){
+        if(id<6&&color===0x999999&&k===color&&y-end>=6&&y-end<=22){
           let blue=0;
           for(let row=end+1;row<y;row++)for(let col=Math.max(0,x-10);col<=Math.min(w-1,x+10);col++){
             const j=4*(row*w+col);
@@ -64,5 +64,18 @@ function readBodies(){
   if(bars.length<20||bars.length>2000)return;
   const step=(bars.at(-1).x-bars[0].x)/(bars.length-1);
   if(step<4||bars.some((b,i)=>Math.abs(b.x-bars[0].x-i*step)>1.1||b.top===0||b.end===h-1))return;
-  return {report,period:id===9?"60":"1D",bodies:bars.map(b=>[b.top,b.end,b.color.toString(16).padStart(6,"0")])};
+  const frame={report,period:id===9?"60":"1D",bodies:bars.map(b=>[b.top,b.end,b.color.toString(16).padStart(6,"0")])};
+  // A single zero or a missing API response cannot establish the end of history.
+  if(id<6&&id!==3&&bars.every(b=>b.color===0x999999)){
+    const heat=["全市場","週三選","週五選"];
+    const labels=[heat,heat,["隱含波動率","週三選擇權價平和","週五選擇權價平和"],null,
+      ["前五大交易人期貨留倉口數","前十大交易人期貨留倉口數","後五大交易人期貨留倉口數"],
+      ["散戶留倉口數(小台)","散戶留倉口數(微台)"]][id];
+    const lines=d.body.innerText.split(/\n/).map(s=>s.trim()).filter(Boolean);
+    const tail=lines.slice(lines.indexOf(legends[id])+1);
+    if(lines.includes(legends[id])&&labels.every(label=>tail.includes(label))&&
+       tail.every(s=>labels.includes(s)||/^(?:[-−—–]+|N\/A|NaN|[+−-]?0(?:\.0+)?[KMB%]?)$/i.test(s)))
+      frame.emptyGray=true;
+  }
+  return frame;
 }
