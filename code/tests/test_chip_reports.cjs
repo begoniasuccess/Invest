@@ -229,12 +229,43 @@ function feed(value,link=path,start=2000){
    assert.equal(run("autoRun"),null);
    assert.match(run("autoStatus"),next?/重疊/:/未前進/);
  }
- run("toggleAuto();invalidate()");
+ run("acceptAuto(view(0));toggleAuto();invalidate()");
  assert.equal(delay,30000);
  callback();
  assert.equal(run("autoRun"),null);
  run("acceptAuto(view(0));toggleAuto();toggleAuto()");
  assert.equal(run("autoRun"),null);
+ // A failed view may zoom twice, without advancing or resetting the run budget.
+ ctx.gray=(start,scale=1)=>({...frame,bodies:Array.from({length:40},(_,i)=>{
+   const y=((i+start)**2%41)*scale;
+   return [y,y+scale,"999999"];
+ })});
+ let zooms=0;
+ ctx.chrome.devtools.inspectedWindow.eval=(expr,cb)=>{
+   if(expr.endsWith(",true)")){zooms++;cb(true)}
+   else cb(null);
+ };
+ assert.equal(run("retryZoom()"),false);
+ run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);scheduleBodies(2)");
+ await callback();
+ assert.equal(zooms,1);
+ assert.equal(run("autoRun.count"),0);
+ assert.equal(run("autoRun.previous.bodies.length"),40);
+ run("acceptAuto(gray(60,2))");
+ assert.equal(run("autoRun.count"),1);
+ assert.equal(run("autoRun.zooms"),0);
+ run("autoRun.previous=gray(60,2);retryZoom();retryZoom();retryZoom()");
+ assert.equal(zooms,3);
+ assert.equal(run("autoRun"),null);
+ assert.equal(run("readyFrame"),null);
+ run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);autoRun.totalZooms=4;retryZoom()");
+ assert.equal(run("autoRun"),null);
+ assert.equal(zooms,3);
+ run("acceptAuto(gray(80));toggleAuto();autoRun.previous=gray(80);retryZoom();acceptAuto(gray(0))");
+ assert.equal(run("autoRun"),null);
+ assert.match(run("autoStatus"),/重疊/);
+ assert.equal(run("alignedOverlap(gray(80).bodies,gray(80).bodies)"),false);
+ console.log("OK zoom retries, per-run limit, gray overlap, missing segment");
  // Empty indicators never determine the boundary of the price series.
  ctx.chrome.devtools.inspectedWindow.eval=(_,cb)=>cb({name:reports[0],since:1000});
  const reply=(link,data={bars:[]},status=200)=>receive({

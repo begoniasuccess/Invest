@@ -1,15 +1,20 @@
 "use strict";
 // Run only on the inspected report. Drag the plot right to expose older bars.
-function panHistory(report){
+function panHistory(report,zoom=false){
   const valid=()=>location.origin==="https://alpha.futures-ai.com"&&location.pathname==="/chips-report"&&
     !document.hidden&&document.querySelector("h2")?.innerText.trim()===report;
   if(!valid())return false;
   const iframe=document.querySelector("iframe"),w=iframe?.contentWindow,d=iframe?.contentDocument;
   const plot=[...d.querySelectorAll("canvas")].find(c=>c.clientWidth>180);
   if(!plot)return false;
-  const rect=plot.getBoundingClientRect(),x=rect.left+rect.width*.2,y=rect.top+rect.height*.4;
+  const rect=plot.getBoundingClientRect(),x=rect.left+rect.width*(zoom ? .55 : .2),y=rect.top+rect.height*.4;
   const canvas=d.elementFromPoint(x,y);
   if(canvas?.tagName!=="CANVAS"||rect.height<100)return false;
+  if(zoom){
+    canvas.dispatchEvent(new w.WheelEvent("wheel",{view:w,bubbles:true,cancelable:true,
+      clientX:x,clientY:y,deltaY:-120}));
+    return true;
+  }
   let i=0;
   function fire(type){
     const opts={view:w,bubbles:true,clientX:x+rect.width*i/40,clientY:y,button:0,buttons:type==="up"?0:1};
@@ -44,7 +49,7 @@ function waitAuto(){
   readyFrame=null;
   if(autoRun){
     clearTimeout(autoRun.next);
-    if(!autoRun.timeout)autoRun.timeout=setTimeout(()=>stopAuto("等待綠燈逾時"),30000);
+    if(!autoRun.timeout)autoRun.timeout=setTimeout(()=>lamp("error","等待綠燈逾時"),30000);
   }
   showAuto();
 }
@@ -71,6 +76,46 @@ function nextAuto(run){
     });
   }).catch(()=>{if(run===autoRun)stopAuto("無法檢查圖表")});
 }
+// Zoom only after a failed automatic move. Keep the original frame and watchdog.
+function retryZoom(){
+  const run=autoRun;
+  if(!run?.previous||run.rechecking||moving||pending)return false;
+  if(run.zooms>=2||run.totalZooms>=4){
+    lamp("error","已達放大上限，請檢查目前色階");
+    return true;
+  }
+  run.zooms++;run.totalZooms++;
+  invalidate();
+  const token=generation;
+  autoStatus="自動放大 "+run.zooms+" / 2 · 本輪 "+run.totalZooms+" / 4";showAuto();
+  chrome.devtools.inspectedWindow.eval("("+panHistory.toString()+")("+JSON.stringify(run.report)+",true)",(ok,error)=>{
+    if(autoRun!==run||generation!==token)return;
+    if(error||ok!==true)return lamp("error","無法放大，請確認圖表可見");
+    // Normally the wheel listener reschedules sampling. Cover a missed event too.
+    run.next=setTimeout(()=>{
+      if(autoRun===run&&generation===token)scheduleBodies();
+    },1000);
+  });
+  return true;
+}
+
+// A uniform gray sequence alone cannot prove continuity. Compare original body
+// positions under a positive linear change of the vertical scale; never infer colors.
+function alignedOverlap(a,b){
+  let hits=0;
+  for(let n=Math.max(8,Math.ceil(a.length/4));n<Math.min(a.length,b.length);n++){
+    const tail=b.slice(-n);
+    if(!tail.every((v,i)=>v[2]===a[i][2]))continue;
+    const x=a.slice(0,n).flatMap(v=>v.slice(0,2)),y=tail.flatMap(v=>v.slice(0,2));
+    const mean=v=>v.reduce((s,k)=>s+k,0)/v.length;
+    const mx=mean(x),my=mean(y);
+    const scale=x.reduce((s,k,i)=>s+(k-mx)*(y[i]-my),0)/x.reduce((s,k)=>s+(k-mx)**2,0);
+    if(!(scale>0)||Math.max(...x)-Math.min(...x)<8||Math.max(...y)-Math.min(...y)<8)continue;
+    if(x.every((k,i)=>Math.abs((k-mx)*scale+my-y[i])<=1.5*(1+scale)))hits++;
+    if(hits>1)return false;
+  }
+  return hits===1;
+}
 function acceptAuto(frame){
   readyFrame=frame;
   const run=autoRun;
@@ -92,7 +137,10 @@ function acceptAuto(frame){
     const a=run.previous.bodies,b=frame.bodies;
     const overlap=a.some((_,i)=>i>=Math.max(8,Math.floor(a.length*.25))&&i<=b.length&&
       a.slice(0,i).every((row,k)=>row[2]===b[b.length-i+k][2]));
-    if(!overlap)return stopAuto("相鄰色階未確認重疊");
+    const uniform=b.every(row=>row[2]===b[0][2]);
+    if(!overlap||((run.zooms||uniform)&&!alignedOverlap(a,b)))
+      return lamp("error","相鄰色階未確認重疊，已暫停");
+    run.zooms=0;
     run.previous=null;
     if(++run.count>=20)return stopAuto("本輪完成");
   }
@@ -104,6 +152,6 @@ function acceptAuto(frame){
 function toggleAuto(){
   if(autoRun)return stopAuto("已手動暫停");
   if(!readyFrame)return;
-  autoRun={report:readyFrame.report,count:0,mainEmpty:false,emptyIndicators:new Set()};
+  autoRun={report:readyFrame.report,count:0,zooms:0,totalZooms:0,mainEmpty:false,emptyIndicators:new Set()};
   acceptAuto(readyFrame);
 }
