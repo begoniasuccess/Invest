@@ -276,7 +276,11 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label><input type="checkbox" id="setupP"><b style="color:#7624bd">△</b> 多方攻擊、價格未跟上</label>
    <label><input type="checkbox" id="setupPN"><b style="color:#125ae2">▽</b> 空方攻擊、價格未跟上</label>
   </div>
-  <details><summary>3 分 K 標記說明</summary><small>圓點看三分鐘的多方攻擊合計減空方攻擊合計。菱形看棒末市場掛單與日盤前一根連續 3 分 K 的差。紅色為正、綠色為負，達到各自門檻才標記。門檻設 0 可看全部非零變化，缺值略過。兩者獨立判定，不限主散方向、大戶方向或價格漲跌。空心三角形沿用攻擊差門檻，可單獨開啟。多方看收盤減開盤，空方看開盤減收盤。設 5 點包含平盤與反向，設 −1 點只看多方收黑或空方收紅。實心三角形代表金流背離。</small></details>
+  <div class="flex">
+   <label><input type="checkbox" id="setupG" checked><b style="color:#ae7300">★</b> 高檔強攻收黑</label>
+   <small>固定攻擊差 ≥ 220 · 前 15 分鐘上漲 · 收在日盤區間上方 25%</small>
+  </div>
+  <details><summary>3 分 K 標記說明</summary><small>金星獨立判定，不受其他門檻影響。日盤 09:00 至 12:42 起算的 3 分 K，多方減空方 ≥ 220 且收低於開，前一棒收盤高於前五棒的第一棒開盤，本棒收盤位於 08:45 至本棒高低區間的 75% 以上。保留後續 60 分鐘供研究。<br>圓點看三分鐘的多方攻擊合計減空方攻擊合計。菱形看棒末市場掛單與日盤前一根連續 3 分 K 的差。紅色為正、綠色為負，達到各自門檻才標記。門檻設 0 可看全部非零變化，缺值略過。兩者獨立判定，不限主散方向、大戶方向或價格漲跌。空心三角形沿用攻擊差門檻，可單獨開啟。多方看收盤減開盤，空方看開盤減收盤。設 5 點包含平盤與反向，設 −1 點只看多方收黑或空方收紅。實心三角形代表金流背離。</small></details>
   <div class="flex" id="divergences"><b>選擇權金流背離 · 日夜盤 3 分 K</b><small id="divStatus"></small></div>
   <details><summary>背離符號與篩選</summary>
    <div class="flex"><label><input type="checkbox" id="studyOnly">只看間隔至少 30 分鐘且距收盤至少 30 分鐘的事件</label></div>
@@ -869,6 +873,21 @@ function attackDelta(r){
  const [buy,sell]=r.attack??[]
  return Number.isFinite(buy)&&Number.isFinite(sell)?buy-sell:null
 }
+function goldSignal(rows,i){
+ const r=rows[i]
+ if(r.session!=='day'||!(attackDelta(r)>=220&&r.c<r.o))return false
+ // 台北日盤從 08:45 起算，確認後至少剩一小時。
+ const n=((r.stamp/60000+480)%1440-525)/3
+ if(!Number.isInteger(n)||n<5||n>=80||i<n||!(rows[i-1].c>rows[i-5].o))return false
+ let high=-Infinity,low=Infinity
+ for(let j=i-n;j<=i;j++){
+   const b=rows[j]
+   if(b.session!=='day'||b.stamp!==r.stamp-(i-j)*180000||b.end!==b.stamp+120000||
+      !Number.isFinite(b.h)||!Number.isFinite(b.l))return false
+   high=Math.max(high,b.h);low=Math.min(low,b.l)
+ }
+ return high>low&&4*(r.c-low)>=3*(high-low)
+}
 function setup(r,prev,attackMin,orderMin,moveMax=5){
  const signals=[]
  if(r.session!=='day'||r.end!==r.stamp+120000)return signals
@@ -935,12 +954,13 @@ const baseHeight=k=>heights.get(k)??(k==='price'?182:58)
 const paneHeight=k=>baseHeight(k)+(k==='money'?moneySpace:0)
 const clampHeight=(k,h)=>Math.max(k==='price'?110:58,Math.min(800,Math.round(h)))
 // Keep the original positional settings for background bands and divergences.
-const markInputs=()=>[...$('controls').querySelectorAll('input[type=checkbox]')].filter(c=>!['setupAN','setupBN','setupP','setupPN'].includes(c.id))
+const markInputs=()=>[...$('controls').querySelectorAll('input[type=checkbox]')].filter(c=>!['setupAN','setupBN','setupP','setupPN','setupG'].includes(c.id))
 function saveLayout(){
  try{
    localStorage.setItem(layoutKey,JSON.stringify({
      hidden:[...hiddenPanes],heights:Object.fromEntries(heights),session,span:$('span').value,
      thresholds:[$('attackMin')?.valueAsNumber,$('orderMin')?.valueAsNumber],
+     gold:$('setupG').checked,
      lag:{max:$('moveMax').valueAsNumber,long:$('setupP').checked,short:$('setupPN').checked},
      negative:{A:$('setupAN')?.checked,B:$('setupBN')?.checked},
      marks:markInputs().map(c=>c.checked),panel:!$('markPanel').hidden
@@ -971,6 +991,7 @@ function restoreLayout(){
    if(input)input.checked=saved.negative?.[key]??$('setup'+key).checked
  }
  if(Number.isSafeInteger(saved.lag?.max))$('moveMax').value=saved.lag.max
+ $('setupG').checked=saved.gold!==false
  $('setupP').checked=saved.lag?.long===true
  $('setupPN').checked=saved.lag?.short===true
  if(saved.panel===true)showTool('markPanel')
@@ -1062,7 +1083,10 @@ const divChecks=divTypes.map(([symbol,name,color])=>{
 })
 function refreshSetups(){
  const a=$('attackMin').valueAsNumber,b=$('orderMin').valueAsNumber,limit=$('moveMax').valueAsNumber
- filtered.forEach((r,i)=>r.setup=setup(r,filtered[i-1],a,b,limit))
+ filtered.forEach((r,i)=>{
+   r.setup=setup(r,filtered[i-1],a,b,limit)
+   if(goldSignal(filtered,i))r.setup.push('G')
+ })
 }
 $('controls').onchange=e=>{
  if(e.target.classList.contains('threshold')){
@@ -1119,7 +1143,7 @@ function zoom(scale,index=selected){
 const canvas=$('chart'),ctx=canvas.getContext('2d')
 let left,step
 function setupApplies(kind,key){
- return (['A','P'].includes(kind?.[0])&&key==='attack')||(kind?.[0]==='B'&&key==='orders')
+ return (['A','P','G'].includes(kind?.[0])&&key==='attack')||(kind?.[0]==='B'&&key==='orders')
 }
 function drawSetup(ctx,kind,x,high,bodyWidth){
  const radius=Math.max(.5,Math.min(bodyWidth*.32,2.5))
@@ -1128,6 +1152,17 @@ function drawSetup(ctx,kind,x,high,bodyWidth){
  const y=high-3-halfHeight
  ctx.fillStyle=kind.endsWith('N')?'#007862':'#c43243'
  ctx.beginPath()
+ if(kind==='G'){
+   ctx.fillStyle='#e6a100'
+   for(let k=0;k<10;k++){
+     const angle=k*Math.PI/5,dist=(k%2 ? .46 : 1)*Math.min(bodyWidth*.52,3.9)
+     const px=x+dist*Math.sin(angle),py=y-dist*Math.cos(angle)
+     if(k)ctx.lineTo(px,py)
+     else ctx.moveTo(px,py)
+   }
+   ctx.closePath();ctx.fill()
+   return
+ }
  if(kind[0]==='P'){
    const dy=kind==='P'?radius:-radius
    ctx.save()
@@ -1180,8 +1215,8 @@ function draw(){
  const bottom=visible.reduce((sum,[,k])=>sum+paneHeight(k),price)
  const w=canvas.clientWidth,h=bottom?bottom+24:60,dpr=window.devicePixelRatio||1
  const research=period===3&&session!=='night'
- for(const id of ['setupA','setupAN','setupB','setupBN','setupP','setupPN'])$(id).disabled=!research
- const activeSetups=new Set(['A','AN','B','BN','P','PN'].filter(k=>$('setup'+k).checked))
+ for(const id of ['setupA','setupAN','setupB','setupBN','setupP','setupPN','setupG'])$(id).disabled=!research
+ const activeSetups=new Set(['A','AN','B','BN','P','PN','G'].filter(k=>$('setup'+k).checked))
  const dayBars=research?filtered.filter(r=>r.session==='day'):[]
  const hits=dayBars.filter(r=>r.setup.some(k=>activeSetups.has(k))).length
  $('setupStatus').textContent=research?'攻擊或掛單符合 '+hits+' / '+dayBars.length+' 根':'請切換至全日或日盤 3 分 K'
@@ -1219,7 +1254,7 @@ function draw(){
  if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,bottom,'#718798');ctx.setLineDash([])}
  })
  if(price){
- const headroom=Math.max(18,(research?29:0)+moneySpace+3)
+ const headroom=Math.max(18,(research?36:0)+moneySpace+3)
  const y=scale(view.flatMap(r=>[r.l,r.h]),headroom,price-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
  view.forEach((r,i)=>{
  let color=r.c>=r.o?'#ce4b42':'#00836d',width=bodyWidth
@@ -1316,6 +1351,12 @@ function draw(){
  }
  $('legend').append(node('span','　開收差 '+signed(cur.c-cur.o)))
  for(const kind of marks[selected]){
+   if(kind==='G'){
+     const star=node('b','　★ 高檔強攻收黑')
+     star.style.color='#996400'
+     $('legend').append(star)
+     continue
+   }
    if(kind[0]!=='P')continue
    const tag=node('b',kind==='P'?'　△ 多方攻擊、價格未跟上':'　▽ 空方攻擊、價格未跟上')
    tag.style.color=kind==='P'?'#7624bd':'#125ae2'

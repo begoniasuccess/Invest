@@ -24,7 +24,7 @@ assert.equal(aggregate([...day.slice(0,2),day[1],...day.slice(3)],3).length,99)
 assert.equal(aggregate(day.slice(0,-1),7).length,42)
 console.log('TX chart aggregation OK')
 
-const {bandIndex,setup}=new Function(script.slice(script.indexOf('function bandIndex('),script.indexOf('const hiddenPanes'))+';return {bandIndex,setup}')()
+const {bandIndex,setup,goldSignal}=new Function(script.slice(script.indexOf('function bandIndex('),script.indexOf('const hiddenPanes'))+';return {bandIndex,setup,goldSignal}')()
 assert.deepEqual([null,undefined,0,2000,-2000,2001,-2001,4000,-4000,4001,-4001].map(bandIndex),
  [-1,-1,-1,-1,-1,0,1,0,1,2,3])
 const inputs=day.slice(0,3).map((r,i)=>({...r,attack:[[210,90],[280,130],[170,170]][i],
@@ -81,7 +81,7 @@ const buttons=panels.map(key=>({
 controls.toolTabs={querySelectorAll:()=>buttons}
 for(const key of panels)controls[key]={hidden:true}
 controls.moveMax={valueAsNumber:-1}
-const marks=['setupA','setupAN','setupB','setupBN','setupP','setupPN','studyOnly'].map(id=>controls[id]={id,checked:false})
+const marks=['setupA','setupAN','setupB','setupBN','setupP','setupPN','setupG','studyOnly'].map(id=>controls[id]={id,checked:false})
 const layout=new Function('localStorage','$',`
  let session='all',groups=[['主散方向','direction']]
  ${script.slice(script.indexOf('function showTool('),script.indexOf('function paneControls('))}
@@ -100,18 +100,22 @@ assert.equal(marks[0].checked,false)
 assert.equal(controls.setupB.checked,true)
 assert.equal(controls.setupBN.checked,true)
 assert.equal(controls.setupAN.checked,false)
+assert.equal(controls.setupG.checked,true)
+controls.setupG.checked=false
 controls.setupP.checked=true
 controls.setupBN.checked=false
 controls.setupAN.checked=true
 layout.heights.set('direction',155)
 layout.saveLayout()
 layout.heights.clear()
+controls.setupG.checked=true
 controls.setupP.checked=false
 controls.setupBN.checked=true
 controls.setupAN.checked=false
 layout.restoreLayout()
 assert.equal(layout.paneHeight('direction'),155)
 assert.equal(controls.setupP.checked,true)
+assert.equal(controls.setupG.checked,false)
 assert.equal(controls.moveMax.value,-1)
 assert.equal(controls.setupBN.checked,false)
 assert.equal(controls.setupAN.checked,true)
@@ -164,7 +168,7 @@ const setupApplies=new Function(script.slice(script.indexOf('function setupAppli
 const plotKeys=['direction','attack','orders','money','flow','iv','atm']
 assert.deepEqual(plotKeys.filter(k=>setupApplies('A',k)),['attack'])
 assert.deepEqual(plotKeys.filter(k=>setupApplies('B',k)),['orders'])
-for(const kind of ['P','PN'])assert.deepEqual(plotKeys.filter(k=>setupApplies(kind,k)),['attack'])
+for(const kind of ['P','PN','G'])assert.deepEqual(plotKeys.filter(k=>setupApplies(kind,k)),['attack'])
 assert.ok(!plotKeys.some(k=>setupApplies(null,k)))
 console.log('TX subplot markers OK')
 
@@ -222,3 +226,20 @@ nightFlow[1].stamp=300000
 markDivergences(nightFlow)
 assert.deepEqual(nightFlow[1].divs,[])
 console.log('TX flow divergence OK')
+
+const goldBars=Array.from({length:81},(_,i)=>{
+ const stamp=(45+3*i)*60000
+ return {session:'day',stamp,end:stamp+120000,o:101,c:102,h:104,l:100,attack:[240,20]}
+})
+for(const i of [5,79,80])Object.assign(goldBars[i],{o:104,c:103})
+assert.equal(goldSignal(goldBars,5),true)
+assert.equal(goldSignal(goldBars,79),true)
+assert.equal(goldSignal(goldBars,80),false)
+assert.equal(goldSignal(goldBars.slice(1),4),false)
+for(const change of [{attack:[239,20]},{c:102},{o:103},{session:'night'},{h:105}]){
+ const bars=goldBars.slice()
+ bars[5]={...bars[5],...change}
+ assert.equal(goldSignal(bars,5),false)
+}
+goldBars[4].c=101
+assert.equal(goldSignal(goldBars,5),false)
