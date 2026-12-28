@@ -466,8 +466,10 @@ function downloadCalendar(w){
   }
   const r=items[d],saved=stored.get(d)
   info.replaceChildren(node('b',d+' · '+labels[state(d)]+(d===target?' · 七組續傳位置':'')))
-  if(conflicts[d])info.append(node('div',(saved?'已入庫，':'')+fmt(conflicts[d])+' 列已隔離，原值保留，回測前請核對','warn'))
-  if(conflicts[d]){
+  const grade=w.inventory?.grades?.[d]
+  if(grade?.level==='minor')info.append(node('div',fmt(grade.count)+' 列微差 · 採用原值，後續版本已封存'))
+  else if(conflicts[d])info.append(node('div',(saved?'已入庫，':'')+fmt(conflicts[d])+' 列已隔離 · '+(grade?.level==='iv'?'波動率與價平時間價值待核對':'原值保留，回測前請核對'),'warn'))
+  if(conflicts[d]||grade){
    const button=node('button','查看當日衝突')
    button.onclick=()=>{
     const box=$('conflictSearch')
@@ -771,15 +773,20 @@ async function loadDay(){
  const data=await api('./minute?day='+day+(core?'&core=true':''))
  if(id!==seq)return
  all=data
- groups=core?allGroups.slice(0,3):allGroups
+ const six=core&&all.length>0&&all.every(r=>'money' in r&&'flow' in r)
+ groups=core?allGroups.slice(0,six?5:3):allGroups
  const ix=$('day').selectedIndex
  $('newer').disabled=ix<=0;$('older').disabled=ix===dates.length-1
  const count=s=>all.filter(r=>r.session===s).length
  $('counts').textContent='1 分 K　夜盤 '+count('night')+'　日盤 '+count('day')+'　合計 '+fmt(all.length)+' 筆'
  const warnings=[]
- if(core)$('dayAudit').textContent='第一階段四組已讀回。其他附圖尚未納入，原始 Null 保留。'
+ if(six)$('dayAudit').textContent='四組已入庫，選擇權金流與訂單流取自核對過的快取。'
+ else if(core)$('dayAudit').textContent='第一階段四組已讀回。其他附圖尚未納入，原始 Null 保留。'
  else dayAudit(dates[ix].audit)
  const audit=$('dayAudit'),alert=$('auditAlert')
+ const grade=dates[ix].grade
+ if(grade==='minor')audit.append(node('div','微差採用原值，後續版本已封存。'))
+ else if(grade)audit.append(node('div',grade==='iv'?'波動率與價平時間價值有版本差異，待核對。':'多版本差異待核對，請先查看下載進度。','warn'))
  const issues=audit.querySelectorAll('.warn')
  const pending=!core&&!dates[ix].audit
  alert.hidden=!issues.length&&!pending

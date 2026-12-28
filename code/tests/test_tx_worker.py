@@ -265,6 +265,56 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(w.conflict_days(q,[date(2026,12,18),date(2026,12,21)]),
                              {"2026-12-18":1, "2026-12-21":2})
 
+    def test_minor_grading_requires_archive_and_matching_cache(self):
+        days = [date(2026,12,23), date(2026,12,24)]
+        t = int(w.datetime(2026,12,24,9,4,tzinfo=w.TAIPEI).timestamp()*1000)
+        a = dict(time=t, open=10, low=8, high=2, close=60, volume=50)
+        b = dict(a, open=12, low=10, volume=48)
+        k = "bs_indicator_acc"
+        key = str(days[1])
+        self.assertTrue(w.minor_change(k,a,b))
+        self.assertFalse(w.minor_change("TX1",a,b))
+        self.assertFalse(w.minor_change(k,a,dict(b,low=None)))
+        self.assertFalse(w.minor_change(k,a,dict(b,open=13,low=11,volume=47)))
+        self.assertFalse(w.minor_change(k,dict(a,open=1999),dict(b,open=2001)))
+        self.assertTrue(w.minor_change("opmf_acc",a,dict(a,open=11,volume=51)))
+        with closing(w.open_queue()) as q, patch.object(w.tx,"prepare") as prepare:
+            q.execute("INSERT INTO quarantine VALUES(?,?,?,?,?,?,?)",
+                      ("one",k,t,"數值衝突",json.dumps(a),json.dumps(b),0))
+            self.assertIn(key,w.conflict_days(q,days))
+            w.archive_conflicts(q)
+            prepare.return_value = (dict(ready=True,fingerprint="sig"),{(t,k):b},{})
+            self.assertIn(key,w.conflict_days(q,days))
+            prepare.return_value[1][t,k] = a
+            grades, blocked, core = w.grade_conflicts(q,days)
+            self.assertEqual((grades[key]["level"],blocked,core),("minor",{},{}))
+            q.execute("INSERT INTO quarantine VALUES(?,?,?,?,?,?,?)",
+                      ("two",k,t,"數值衝突",json.dumps(a),json.dumps(b),0))
+            self.assertEqual(w.conflict_days(q,days,True),{key:2})
+
+    def test_iv_preview_requires_same_snapshot_and_core(self):
+        from tx_view import supplement
+        day = date(2026,7,27)
+        index = dict(items={str(day):dict(previous="2026-07-24",fingerprint="abc")},
+                     grades={str(day):dict(level="iv")})
+        rows = [dict(stamp=1,session="night",payload={"TX1":1})]
+        report = dict(ready=True,fingerprint="changed")
+        values = {1:dict(money=[1,2,3,4],flow=5,iv=6,atm=7)}
+        with patch.object(w.tx,"prepare",return_value=(report,{},values)) as prepare, \
+                patch.object(w.tx_core,"records",return_value={1:("night",{"TX1":2})}) as records:
+            supplement(day,rows,index)
+            records.assert_not_called()
+            report["fingerprint"] = "abc"
+            supplement(day,rows,index)
+            self.assertNotIn("money",rows[0])
+            prepare.side_effect = ValueError()
+            supplement(day,rows,index)
+            self.assertNotIn("flow",rows[0])
+            prepare.side_effect = None
+            records.return_value = {1:("night",{"TX1":1})}
+            supplement(day,rows,index)
+            self.assertEqual(set(rows[0]),{"stamp","session","payload","money","flow"})
+
     def test_quarantine_and_fill(self):
         t = 1700000040000
         payload = {n: [dict(time=t, open=2, high=3, low=1, close=1, volume=0)] for n in w.tx.NAMES}

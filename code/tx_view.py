@@ -195,6 +195,18 @@ async def worker(request: Request):
     return {"status": result}
 
 
+def guarded_process(day, **data):
+    with tx_worker.exclusive() as locked:
+        if not locked:
+            raise ValueError("離線匯入進行中")
+        if data.get("fingerprint") is not None:
+            report = process(day)
+            with closing(tx_worker.open_queue()) as q:
+                if str(day) in tx_worker.conflict_days(q, [report["previous"], day]):
+                    raise ValueError("交易日仍有待核對衝突")
+        return process(day, **data)
+
+
 @app.post("/offline")
 async def offline(request: Request, day: date):
     check_local(request)
@@ -207,7 +219,7 @@ async def offline(request: Request, day: date):
         data = json.loads(body)
         if not isinstance(data, dict) or set(data) not in (set(), {"payload"}, {"fingerprint"}):
             raise ValueError()
-        return await run_in_threadpool(process, day, **data)
+        return await run_in_threadpool(guarded_process, day, **data)
     except (json.JSONDecodeError, UnicodeError, RecursionError, TypeError, OverflowError):
         raise HTTPException(400, "JSON 格式錯誤") from None
     except ValueError as exc:
@@ -220,6 +232,34 @@ def experiments():
     return dashboard()
 
 
+def chart_inventory():
+    if not tx_worker.QUEUE.exists():
+        return {}
+    with closing(sqlite3.connect(tx_worker.QUEUE.as_uri()+"?mode=ro", uri=True)) as q:
+        return tx_worker.get(q, "inventory", {})
+
+
+def supplement(day, rows, index):
+    key = str(day)
+    entry = index.get("items", {}).get(key, {})
+    if index.get("grades", {}).get(key, {}).get("level") != "iv" or not entry.get("fingerprint"):
+        return
+    try:
+        windows = tx_worker.tx.sessions(day, date.fromisoformat(entry["previous"]))
+        report, sources, values = tx_worker.tx.prepare(windows)
+        if not report["ready"] or report["fingerprint"] != entry["fingerprint"]:
+            return
+        core = tx_worker.tx_core.records(windows, sources)
+    except (OSError, sqlite3.Error, ValueError):
+        # The optional cache must never make stored core rows unavailable.
+        return
+    if core != {r["stamp"]:(r["session"], r["payload"]) for r in rows}:
+        return
+    for row in rows:
+        v = values[row["stamp"]]
+        row.update(money=v["money"], flow=v["flow"])
+
+
 @app.get("/chart-days")
 def chart_days():
     with connect() as c:
@@ -230,6 +270,9 @@ def chart_days():
             rows.extend(dict(trade_date=r["trade_date"], rows_n=1140, core=True)
                         for r in c.execute("""SELECT trade_date FROM tx.core_1m
                             GROUP BY trade_date HAVING count(*)=1140""") if r["trade_date"] not in full)
+    grades = chart_inventory().get("grades", {})
+    for row in rows:
+        row["grade"] = grades.get(str(row["trade_date"]), {}).get("level")
     return sorted(rows, key=lambda r: r["trade_date"], reverse=True)
 
 
@@ -241,6 +284,7 @@ def minute(day: date, core: bool = False):
                              "WHERE trade_date=%s ORDER BY stamp", (day,)).fetchall()
             if len(rows) != 1140:
                 raise HTTPException(409, "第一階段筆數待核對")
+            supplement(day, rows, chart_inventory())
             for row in rows:
                 raw = row.pop("payload")
                 row.update(zip(("o","h","l","c","volume"),

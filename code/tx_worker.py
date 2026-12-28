@@ -286,16 +286,71 @@ def conflict_day(stamp, following):
     return day if 525 <= minute < 825 else None
 
 
-def conflict_days(q, days, core=False):
+def minor_change(series, old, new):
+    """Only known, correlated integer corrections qualify. Keep the first version."""
+    if set(old) != set(new) or set(old) != {"time", *tx.KEYS} or old["time"] != new["time"]:
+        return False
+    if any(type(row[k]) is not int for row in (old, new) for k in tx.KEYS):
+        return False
+    delta = {k:new[k]-old[k] for k in tx.KEYS if new[k] != old[k]}
+    if any(old[k]*new[k] <= 0 for k in delta):
+        return False
+    n = delta.get("open", 0)
+    if series == "opmf_acc":
+        return abs(n) == 1 and delta == dict(open=n, volume=n)
+    if series in ("bs_indicator", "bs_indicator_acc"):
+        if any((old[k] > limit) != (new[k] > limit) or (old[k] < limit) != (new[k] < limit)
+               for k in delta for limit in (-4000, -2000, 2000, 4000)):
+            return False
+        return 0 < abs(n) <= 2 and delta == dict(open=n, low=n, volume=-n)
+    return False
+
+
+def grade_conflicts(q, days):
     following = dict(zip(days, days[1:]))
-    result = {}
-    condition = "WHERE series IN (?,?,?,?)" if core else ""
-    for stamp, count in q.execute("SELECT stamp,count(*) FROM quarantine "+condition+" GROUP BY stamp",
-                                  tx_core.KEYS if core else ()):
+    previous = dict(zip(days[1:], days))
+    cursor = get(q, "archive_progress", {}).get("cursor", 0)
+    grades, candidates = {}, {}
+    for stamp, series, count in q.execute("SELECT stamp,series,count(*) FROM quarantine GROUP BY stamp,series"):
         day = conflict_day(stamp, following)
-        if day is not None:
-            result[str(day)] = result.get(str(day), 0) + count
-    return result
+        if day is not None and (day in previous or day == days[0]):
+            counts = grades.setdefault(str(day), dict(series={}, count=0))["series"]
+            counts[series] = counts.get(series, 0) + count
+            grades[str(day)]["count"] += count
+    for seq, stamp, series, reason, a, b in q.execute(
+            "SELECT rowid,stamp,series,reason,existing,incoming FROM quarantine "
+            "WHERE series IN ('bs_indicator','bs_indicator_acc','opmf_acc')"):
+        day = conflict_day(stamp, following)
+        if day not in previous or seq > cursor or reason != "數值衝突":
+            continue
+        old = json.loads(a)
+        if old.get("time") == stamp and minor_change(series, old, json.loads(b)):
+            candidates.setdefault(day, []).append(((stamp, series), old))
+    blocked, core = {}, {}
+    for key, grade in grades.items():
+        day = date.fromisoformat(key)
+        counts = grade["series"]
+        grade["level"] = "iv" if set(counts) == {"iv"} else "review"
+        pairs = candidates.get(day, [])
+        if len(pairs) == grade["count"] <= 20 and len({k for k,_ in pairs}) == len(pairs):
+            try:
+                report, sources, _ = tx.prepare(tx.sessions(day, previous[day]))
+            except ValueError:
+                pass
+            else:
+                if report["ready"] and all(sources.get(k) == old for k, old in pairs):
+                    grade["level"] = "minor"
+                    grade["fingerprint"] = report["fingerprint"]
+                    continue
+        blocked[key] = grade["count"]
+        n = sum(counts.get(k, 0) for k in tx_core.KEYS)
+        if n:
+            core[key] = n
+    return grades, blocked, core
+
+
+def conflict_days(q, days, core=False):
+    return grade_conflicts(q, days)[2 if core else 1]
 
 
 def capture_plan(days, verified, items, upcoming=None, upcoming_gaps=None):
@@ -378,11 +433,15 @@ def inventory(q, target, covered, full=False):
         if sources:
             items[key] = dict(core=old.get(key,{}).get("core"),state="ready" if report["ready"] else "partial", sig=sig,
                               previous=str(prev), **report)
-    reviews = conflict_days(q, days)
+    grades, reviews, core_reviews = grade_conflicts(q, days)
+    for key in grades.keys() & items.keys():
+        if grades[key]["level"] == "minor" and grades[key]["fingerprint"] != items[key].get("fingerprint"):
+            raise ValueError("分級後快取有變動，請重新核對")
     for key in reviews.keys() & items.keys():
         if items[key]["state"] == "ready":
             items[key] = dict(items[key], state="review", ready=False, sig=None)
-    result = dict(days=[str(d) for d in days if d>=first], items=items, conflicts=reviews, core_conflicts=conflict_days(q, days, True))
+    result = dict(days=[str(d) for d in days if d>=first], items=items, grades=grades,
+                  conflicts=reviews, core_conflicts=core_reviews)
     put(q, "inventory", result)
     checked = {date.fromisoformat(r[0]) for r in q.execute("SELECT day FROM checks WHERE status='ok'")}
     plan = capture_plan(days, covered & checked, items, upcoming, upcoming_gaps)
