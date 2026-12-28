@@ -27,7 +27,7 @@ button:disabled{opacity:.4;cursor:default}
 #legend{background:#f1f6fa;padding:6px 10px;border-radius:6px;min-height:34px;font-size:13px}
 #legend b{color:#126c67}canvas{display:block;width:100%;height:645px;cursor:crosshair;touch-action:pan-y}
 #range{width:100%;accent-color:#126c67;padding:0}
-#controls{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;font-size:13px}
+#controls{font-size:13px}
 #controls label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 #plot{position:relative}
 .grip{position:absolute;right:0;cursor:ns-resize;touch-action:none;user-select:none}
@@ -36,8 +36,6 @@ button:disabled{opacity:.4;cursor:default}
 .grip:hover,.grip:focus-visible,.grip.dragging{background:#0783771a;outline:1px solid #07837766}
 .grip.edge:after{content:'';display:block;margin:3px auto;width:34px;height:3px;background:#96acb9;border-radius:2px}
 #controls input{accent-color:#126c67;margin:3px}
-#controls details{width:100%;background:#f6f9fb;padding:6px 10px;border-radius:6px}
-#controls summary{cursor:pointer;font-weight:600}
 #controls .flex{margin:6px 0}
 #controls i{width:14px;height:14px;border-radius:3px;border:1px solid #0001}
 #controls label:has(input:disabled){opacity:.5}
@@ -60,10 +58,59 @@ footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-coll
 #comparison td:first-child,#comparison th:first-child{text-align:left}
 #dailyTable th{position:sticky;top:0;background:#eaf3f5}#dailyTable td:first-child{position:sticky;left:0;background:white}
 body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only){display:none}
-.charts main{display:block}
-#period{width:82px}
-#scales{gap:5px}
-#scales button{padding:4px 10px}
+.charts>header{display:none}
+.charts main{display:block;margin:12px auto;width:97%}
+.charts article{padding:0 14px 12px;min-width:0}
+.charts article+article{padding-top:12px}
+.charts button,.charts select,.charts input{font-size:13px;min-height:32px}
+.charts button:focus-visible,.charts select:focus-visible{outline:2px solid #13998c;outline-offset:2px}
+.toolbar,.toolset,.segments,#toolTabs{display:flex;align-items:center;flex-wrap:wrap}
+.toolbar{gap:10px 20px;padding:10px 0;border-bottom:1px solid #e6edf2}
+.toolset{gap:6px}
+.toolset>label,.caption{color:#52697c;font-size:13px}
+.instrument{font-size:17px;letter-spacing:.4px;border-left:4px solid #078377;padding-left:9px}
+.push{margin-left:auto}
+#day{max-width:190px;font-weight:600}
+#older,#newer{font-size:20px;line-height:20px;width:32px}
+#latest,#chartRefresh button{color:#086d63}
+.segments{gap:2px;border-radius:8px;background:#eff4f7;padding:3px}
+.segments button{background:transparent;border:0;color:#40596b;min-height:28px;padding:4px 12px;font-weight:600}
+.segments button:hover{background:#dce8ec}
+.segments button.active{background:#096e65;color:white;box-shadow:0 1px 3px #15354724}
+#period{width:68px;margin:0 3px}
+#toolTabs{gap:6px;padding:7px 0}
+#toolTabs button{display:inline-flex;align-items:center;gap:6px;border-color:transparent;padding:4px 8px;color:#40596b}
+#toolTabs button:hover,#toolTabs button[aria-expanded=true]{background:#e6f5f1;color:#07685d}
+#toolTabs button:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 3px 0 2px}
+#toolTabs button[aria-expanded=true]:after{transform:rotate(225deg);margin-top:3px}
+#toolTabs svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#toolTabs .attention{color:#994711;background:#fff4df}
+.toolPanel{background:#f7fafc;border:1px solid #e1eaf0;padding:8px 12px;border-radius:8px;margin-bottom:8px}
+.toolPanel summary{cursor:pointer;color:#52697c}
+#controls input{min-height:0}
+#bands button{order:1;margin-left:auto}
+#legend{background:#eef5f7;line-height:1.7;overflow-wrap:anywhere}
+#barCount{color:#52697c;font-size:12px}
+@media(max-width:800px){
+ .charts article{padding-inline:9px}
+ .toolbar{gap:7px 12px}
+ .segments button{padding-inline:9px}
+ #sync{display:none}
+ .instrument{font-size:15px}
+}
+@media(max-width:600px){
+ .charts main{margin:6px auto}
+ .toolbar{padding:7px 0}
+ .instrument,.periodRow>span.caption{display:none}
+ #day{max-width:calc(100vw - 190px)}
+ #scales{width:100%;flex-wrap:nowrap}
+ #scales button{flex:1;padding-inline:2px;white-space:nowrap}
+ #toolTabs{gap:2px}
+ #toolTabs button{padding-inline:4px;gap:4px}
+ #toolTabs svg{display:none}
+ #barCount{margin-left:4px}
+ #bands button{margin-left:0}
+}
 </style>
 <header><div class="flex"><b>TX-1</b><strong>台指期下載進度</strong></div><div class="flex"><small id="sync">正在讀取本機資料庫</small><button id="refresh">更新檢視</button></div></header>
 <div id="error" role="alert"></div>
@@ -159,19 +206,35 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <div role="status" id="result" style="overflow-wrap:anywhere"></div>
 </article>
 <article class="chart-only">
-<section><div class="flex"><h2>交易日</h2><button id="older" title="較早一日">‹</button><select id="day" aria-label="已入庫交易日"></select><button id="newer" title="較新一日">›</button></div>
-<nav id="sessions"><button class="active" data-s="all">全日</button><button data-s="night">夜盤</button><button data-s="day">日盤</button></nav></section>
-<section><div class="flex"><nav id="scales" aria-label="常用分 K"></nav>
-<label>自訂 <input id="period" type="number" min="1" max="840" step="1" required value="3"> 分 K</label></div>
-<b id="barCount" class="tag"></b></section>
-<section><small id="counts"></small><div class="flex"><select id="span" aria-label="顯示範圍"><option value="0">全部 K 棒</option><option value="240">240 分鐘</option><option value="120">120 分鐘</option><option value="60">60 分鐘</option></select><button id="latest">最新入庫日</button></div></section>
-<div id="dayAudit" aria-live="polite"></div>
-<p id="warning"></p>
+<div class="toolbar">
+ <b class="instrument">TX-1</b>
+ <div class="toolset">
+  <button id="older" aria-label="前一交易日" title="前一交易日">‹</button>
+  <select id="day" aria-label="已入庫交易日"></select>
+  <button id="newer" aria-label="下一交易日" title="下一交易日">›</button>
+  <button id="latest" title="最新入庫日">最新</button>
+ </div>
+ <nav id="sessions" aria-label="盤別" class="segments"><button class="active" data-s="all">全日</button><button data-s="night">夜盤</button><button data-s="day">日盤</button></nav>
+ <div id="chartRefresh" class="toolset push"></div>
+</div>
+<div class="toolbar periodRow">
+ <span class="caption">週期</span>
+ <nav id="scales" class="segments" aria-label="常用分 K"></nav>
+ <label class="caption">自訂 <input id="period" type="number" min="1" max="840" step="1" required value="3"> 分 K</label>
+ <div class="toolset push"><label for="span">範圍</label><select id="span"><option value="0">全部 K 棒</option><option value="240">240 分鐘</option><option value="120">120 分鐘</option><option value="60">60 分鐘</option></select></div>
+</div>
 <div id="controls">
- <details><summary>圖表顯示　<small>上下拖曳右側刻度或圖表下緣調整高度，雙擊還原</small></summary>
+ <div id="toolTabs">
+  <button aria-controls="displayPanel" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 9h16M2 13h16"/></svg>圖表顯示</button>
+  <button aria-controls="markPanel" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 18V3h12l-3 4 3 4H4"/></svg>條件標記</button>
+  <button aria-controls="auditPanel" aria-expanded="false" id="auditButton"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m6 10 3 3 5-6"/></svg>資料檢查</button>
+  <span id="barCount" class="push"></span>
+ </div>
+ <div class="toolPanel" id="displayPanel" hidden>
   <div id="panes" class="flex"></div>
- </details>
- <details open><summary>主圖條件標記</summary>
+  <small>點選圖名可切換顯示。上下拖曳右側刻度或圖表下緣調整高度，雙擊還原。</small>
+ </div>
+ <div class="toolPanel" id="markPanel" hidden>
   <div class="flex" id="bands"><b>主散總和（棒末）</b></div>
   <div class="flex">
    <b>日盤 3 分 K</b>
@@ -179,9 +242,14 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label><input type="checkbox" id="setupB"><b style="color:#964400">◆</b> 逆向拉回、掛單變化順向</label>
    <small id="setupStatus"></small>
   </div>
-  <small>兩種圖記均要求主散絕對值大於 2,000 且不超過 4,000，主力同向。攻擊取三分鐘紅減綠加總，拉回與掛單變化均比較前一棒。只標示研究條件，未檢查後續突破或進場時段。</small>
- </details>
+  <details><summary>研究條件說明</summary><small>兩種圖記均要求主散絕對值大於 2,000 且不超過 4,000，主力同向。攻擊取三分鐘紅減綠加總，拉回與掛單變化均比較前一棒。只標示研究條件，未檢查後續突破或進場時段。</small></details>
+ </div>
+ <div class="toolPanel" id="auditPanel" hidden>
+  <small id="counts"></small><div id="dayAudit"></div>
+ </div>
 </div>
+<p id="warning" role="status"></p>
+<div id="auditAlert" role="status" hidden></div>
 <div id="legend"></div>
 <div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="grips"></div></div>
 <input id="range" type="range" aria-label="移動時間範圍" min="0" value="0" hidden>
@@ -192,7 +260,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <script>
 const params=new URLSearchParams(location.search),charts=params.get('page')==='chart'
 document.body.classList.toggle('charts',charts)
-if(charts)document.querySelector('header strong').textContent='台指期指標圖表'
+if(charts)document.getElementById('chartRefresh').append(document.getElementById('sync'),document.getElementById('refresh'))
 function openChart(day){window.top.location.href='/tx-chips/chart?day='+encodeURIComponent(day)}
 const $=id=>document.getElementById(id), fmt=n=>n==null?'—':n.toLocaleString('en-US',{maximumFractionDigits:9})
 const clock=t=>new Date(new Date(t).getTime()+28800000).toISOString().slice(0,16).replace('T',' ')
@@ -609,6 +677,13 @@ async function loadDay(keep=false){
  const warnings=[]
  if(core)$('dayAudit').textContent='第一階段四組已讀回。其他附圖尚未納入，原始 Null 保留。'
  else dayAudit(dates[ix].audit)
+ const audit=$('dayAudit'),alert=$('auditAlert')
+ const issues=audit.querySelectorAll('.warn')
+ const pending=!core&&!dates[ix].audit
+ alert.hidden=!issues.length&&!pending
+ alert.className='warn'
+ alert.textContent=pending?'原始來源與交易時段尚未核對':Array.from(issues,n=>n.textContent).join('、')
+ $('auditButton').classList.toggle('attention',!alert.hidden)
  if(!core&&!dates[ix].audit)for(let [name,k,n] of groups){
  let missing=all.filter(r=>values(r,k,n).some(x=>x==null))
  if(missing.length)warnings.push(name+' 空值待查 '+missing.length+' 筆（首筆 '+clock(missing[0].stamp).slice(11)+'）')
@@ -671,6 +746,13 @@ function setup(r,prev,minutes){
     sign*(r.c-prev.c)<0&&Number.isFinite(r.orders?.[2])&&Number.isFinite(prev.orders?.[2])&&
     sign*(r.orders[2]-prev.orders[2])>0)return 'B'
 }
+function showTool(id){
+ for(const button of $('toolTabs').querySelectorAll('button')){
+   const key=button.getAttribute('aria-controls')
+   $(key).hidden=key!==id
+   button.setAttribute('aria-expanded',String(key===id))
+ }
+}
 const layoutKey='tx-chart-layout-v1'
 const hiddenPanes=new Set(),heights=new Map()
 const panes=()=>[['主圖','price'],...groups]
@@ -681,7 +763,7 @@ function saveLayout(){
  try{
    localStorage.setItem(layoutKey,JSON.stringify({
      hidden:[...hiddenPanes],heights:Object.fromEntries(heights),session,span:$('span').value,
-     marks:markInputs().map(c=>c.checked),panel:$('bands').parentElement.open
+     marks:markInputs().map(c=>c.checked),panel:!$('markPanel').hidden
    }))
  }catch{}
 }
@@ -700,7 +782,7 @@ function restoreLayout(){
  markInputs().forEach((c,i)=>{
    if(typeof saved.marks?.[i]==='boolean')c.checked=saved.marks[i]
  })
- if(typeof saved.panel==='boolean')$('bands').parentElement.open=saved.panel
+ if(saved.panel===true)showTool('markPanel')
 }
 function paneControls(){
  $('panes').replaceChildren()
@@ -962,7 +1044,13 @@ if(charts){
  input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
  try{const n=Number(localStorage.getItem('tx-chart-minutes'));if(Number.isInteger(n)&&n>=1&&n<=840)period=n}catch{}
  restoreLayout()
- $('bands').parentElement.ontoggle=saveLayout
+ $('toolTabs').onclick=e=>{
+   const button=e.target.closest('button')
+   if(!button)return
+   const id=button.getAttribute('aria-controls')
+   showTool($(id).hidden?id:null)
+   saveLayout()
+ }
  setPeriod(period)
  $('refresh').onclick=chartRefresh;window.onresize=draw;chartRefresh()
 }else{

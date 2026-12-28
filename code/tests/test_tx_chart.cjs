@@ -46,14 +46,20 @@ console.log('TX chart markers OK')
 
 const storage=new Map()
 const controls={
- controls:{querySelectorAll:()=>marks},bands:{parentElement:{open:true}},
+ controls:{querySelectorAll:()=>marks},
  sessions:{children:[]},span:{value:'0',options:[{value:'120'}]}
 }
+const panels=['displayPanel','markPanel','auditPanel']
+const buttons=panels.map(key=>({
+ getAttribute:()=>key,setAttribute(name,value){this[name]=value}
+}))
+controls.toolTabs={querySelectorAll:()=>buttons}
+for(const key of panels)controls[key]={hidden:true}
 const marks=[{checked:true},{checked:false}]
 const layout=new Function('localStorage','$',`
  let session='all',groups=[['主散方向','direction']]
- ${script.slice(script.indexOf('const layoutKey='),script.indexOf('function paneControls('))}
- return {saveLayout,restoreLayout,hiddenPanes,heights,paneHeight,layoutKey}
+ ${script.slice(script.indexOf('function showTool('),script.indexOf('function paneControls('))}
+ return {showTool,saveLayout,restoreLayout,hiddenPanes,heights,paneHeight,layoutKey}
 `)({getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},id=>controls[id])
 storage.set(layout.layoutKey,'{')
 layout.restoreLayout()
@@ -70,4 +76,15 @@ layout.saveLayout()
 layout.heights.clear()
 layout.restoreLayout()
 assert.equal(layout.paneHeight('direction'),155)
+layout.showTool('markPanel')
+layout.saveLayout()
+layout.showTool('auditPanel')
+assert.equal(controls.markPanel.hidden,true)
+assert.equal(controls.auditPanel.hidden,false)
+layout.restoreLayout()
+assert.equal(controls.markPanel.hidden,false)
+assert.equal(controls.auditPanel.hidden,true)
+assert.equal(buttons[1]['aria-expanded'],'true')
+layout.showTool(null)
+assert.ok(panels.every(key=>controls[key].hidden))
 console.log('TX chart layout OK')
