@@ -23,3 +23,23 @@ assert.equal(aggregate(day.filter((_,i)=>i!==1),3).length,99)
 assert.equal(aggregate([...day.slice(0,2),day[1],...day.slice(3)],3).length,99)
 assert.equal(aggregate(day.slice(0,-1),7).length,42)
 console.log('TX chart aggregation OK')
+
+const {bandIndex,setup}=new Function(script.slice(script.indexOf('function bandIndex('),script.indexOf('const hiddenPanes'))+';return {bandIndex,setup}')()
+assert.deepEqual([null,undefined,0,2000,-2000,2001,-2001,4000,-4000,4001,-4001].map(bandIndex),
+ [-1,-1,-1,-1,-1,0,1,0,1,2,3])
+for(const sign of [1,-1]){
+ const r={session:'day',stamp:180000,c:100-sign,direction:[0,sign,3000*sign],orders:[0,0,sign]}
+ const prev={session:'day',end:120000,c:100,orders:[0,0,0]}
+ const minutes=new Map([3,4,5].map(i=>[i*60000,{attack:[10+(i===5?-1:2)*sign,10]}]))
+ assert.equal(setup(r,prev,minutes),'A')
+ assert.equal(setup({...r,session:'night'},prev,minutes),undefined)
+ assert.equal(setup({...r,direction:[0,-sign,3000*sign]},prev,minutes),undefined)
+ minutes.get(180000).attack=[10-5*sign,10]
+ assert.equal(setup(r,prev,minutes),'B')
+ assert.equal(setup(r,{...prev,end:0},minutes),undefined)
+ assert.equal(setup(r,{...prev,orders:null},minutes),undefined)
+ minutes.get(240000).attack=[null,10]
+ assert.equal(setup(r,prev,minutes),undefined)
+}
+assert.ok(!html.includes('id="tip"'))
+console.log('TX chart markers OK')

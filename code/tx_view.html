@@ -27,9 +27,18 @@ button:disabled{opacity:.4;cursor:default}
 #legend{background:#f1f6fa;padding:6px 10px;border-radius:6px;min-height:34px;font-size:13px}
 #legend b{color:#126c67}canvas{display:block;width:100%;height:645px;cursor:crosshair;touch-action:pan-y}
 #range{width:100%;accent-color:#126c67;padding:0}
-#plot{position:relative}#tip{position:absolute;pointer-events:none;white-space:pre-line;line-height:1.7;top:8px;background:#112f42f5;color:white;border-radius:8px;padding:10px;font-size:12px;max-width:96%;overflow-wrap:anywhere}
+#controls{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;font-size:13px}
+#controls label,#controls span{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+#controls span{border:1px solid #dce5ed;border-radius:6px;padding-left:3px}
+#controls button{font-size:12px;border:0;border-left:1px solid #dce5ed;padding:4px 7px}
+#controls input{accent-color:#126c67;margin:3px}
+#controls details{width:100%;background:#f6f9fb;padding:6px 10px;border-radius:6px}
+#controls summary{cursor:pointer;font-weight:600}
+#controls .flex{margin:6px 0}
+#controls i{width:14px;height:14px;border-radius:3px;border:1px solid #0001}
+#controls label:has(input:disabled){opacity:.5}
 footer{margin-top:8px}#detail{overflow:auto}table{white-space:nowrap;border-collapse:collapse;font-size:13px;width:100%}td,th{padding:6px;text-align:right;border-bottom:1px solid #e4eaef}tr:hover{background:#edf8f6}
-@media(max-width:900px){main{display:flex;flex-direction:column}aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:8px}aside>div{margin:0}article{padding:9px}#tip{font-size:11px}}
+@media(max-width:900px){main{display:flex;flex-direction:column}aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:8px}aside>div{margin:0}article{padding:9px}}
 #downloadGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;margin:10px 0}
 #downloadGrid button{padding:5px 0;border:1px solid transparent;font-variant-numeric:tabular-nums}
 #downloadGrid small{display:block;color:inherit;font-size:11px}
@@ -154,8 +163,21 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <section><small id="counts"></small><div class="flex"><select id="span" aria-label="顯示範圍"><option value="0">全部 K 棒</option><option value="240">240 分鐘</option><option value="120">120 分鐘</option><option value="60">60 分鐘</option></select><button id="latest">最新入庫日</button></div></section>
 <div id="dayAudit" aria-live="polite"></div>
 <p id="warning"></p>
+<div id="controls">
+ <div id="panes" class="flex"></div>
+ <details open><summary>主圖條件標記</summary>
+  <div class="flex" id="bands"><b>主散總和（棒末）</b></div>
+  <div class="flex">
+   <b>日盤 3 分 K</b>
+   <label><input type="checkbox" id="setupA"><b style="color:#005e74">●</b> 順向攻擊</label>
+   <label><input type="checkbox" id="setupB"><b style="color:#964400">◆</b> 逆向拉回、掛單變化順向</label>
+   <small id="setupStatus"></small>
+  </div>
+  <small>兩種圖記均要求主散絕對值大於 2,000 且不超過 4,000，主力同向。攻擊取三分鐘紅減綠加總，拉回與掛單變化均比較前一棒。只標示研究條件，未檢查後續突破或進場時段。</small>
+ </details>
+</div>
 <div id="legend"></div>
-<div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="tip" hidden></div></div>
+<div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas></div>
 <input id="range" type="range" aria-label="移動時間範圍" min="0" value="0" hidden>
 <footer>各盤自開盤起分組，成交量加總，尾棒可短於設定。附圖取每棒末分鐘原值，未驗證與期天原生多分 K 相同。缺分鐘的整棒略過，虛線標示跨盤或中斷，空值不補零。左右鍵逐棒移動。</footer>
 </article>
@@ -621,24 +643,97 @@ function setPeriod(n){
  try{localStorage.setItem('tx-chart-minutes',String(n))}catch{}
  filter()
 }
+const bands=[
+ ['2,000 < 值 ≤ 4,000','#ffe0e0'],['−4,000 ≤ 值 < −2,000','#d4f3df'],
+ ['值 > 4,000','#eadcff'],['值 < −4,000','#d6eaff']
+]
+function bandIndex(z){
+ if(!Number.isFinite(z)||Math.abs(z)<=2000)return -1
+ return (Math.abs(z)>4000?2:0)+(z<0?1:0)
+}
+function setup(r,prev,minutes){
+ const z=r.direction?.[2],sign=Math.sign(z)
+ if(r.session!=='day'||![0,1].includes(bandIndex(z))||!(sign*r.direction[1]>0))return
+ let attack=0
+ for(let i=0;i<3;i++){
+   const pair=minutes.get(r.stamp+i*60000)?.attack
+   if(!Number.isFinite(pair?.[0])||!Number.isFinite(pair?.[1]))return
+   attack+=pair[0]-pair[1]
+ }
+ if(sign*attack>0)return 'A'
+ if(sign*attack<0&&prev?.session==='day'&&prev.end+60000===r.stamp&&
+    sign*(r.c-prev.c)<0&&Number.isFinite(r.orders?.[2])&&Number.isFinite(prev.orders?.[2])&&
+    sign*(r.orders[2]-prev.orders[2])>0)return 'B'
+}
+const hiddenPanes=new Set(),largePanes=new Set()
+function paneControls(){
+ $('panes').replaceChildren()
+ for(const [name,key] of [['主圖','price'],...groups]){
+   const item=node('span',''),label=node('label',''),check=node('input',''),zoom=node('button','')
+   check.type='checkbox';check.checked=!hiddenPanes.has(key)
+   label.append(check,name)
+   function sync(){
+     zoom.disabled=!check.checked
+     zoom.textContent=largePanes.has(key)?'還原':'放大'
+     zoom.setAttribute('aria-label',zoom.textContent+name)
+   }
+   check.onchange=()=>{
+     if(check.checked)hiddenPanes.delete(key)
+     else hiddenPanes.add(key)
+     sync();draw()
+   }
+   zoom.onclick=()=>{
+     if(largePanes.has(key))largePanes.delete(key)
+     else largePanes.add(key)
+     sync();draw()
+   }
+   sync();item.append(label,zoom);$('panes').append(item)
+ }
+}
+const bandChecks=bands.map(([name,color])=>{
+ const label=node('label',''),check=node('input',''),chip=node('i','')
+ check.type='checkbox';check.checked=true;chip.style.background=color
+ label.append(check,chip,name);$('bands').append(label)
+ return check
+})
+$('bands').prepend(node('button','關閉底色'))
+$('bands').firstChild.onclick=()=>{
+ const on=!bandChecks.every(c=>c.checked)
+ bandChecks.forEach(c=>c.checked=on);draw()
+}
+$('controls').onchange=event=>{if(!$('panes').contains(event.target))draw()}
 function filter(keep=false){
  const rows=all.filter(r=>session==='all'||r.session===session)
  filtered=aggregate(rows,period)
+ if(period===3){
+   const minutes=new Map(rows.map(r=>[r.stamp,r]))
+   filtered.forEach((r,i)=>r.setup=setup(r,filtered[i-1],minutes))
+ }
+ paneControls()
  $('barCount').textContent=period+' 分 K · '+filtered.length+' 根'
  let size=Math.ceil(+$('span').value/period)||filtered.length,max=Math.max(0,filtered.length-size)
  $('range').max=max;$('range').hidden=!max
  if(!keep)$('range').value=max
  view=filtered.slice(+$('range').value,+$('range').value+size)
  selected=keep?Math.min(selected,view.length-1):view.length-1
- $('tip').hidden=true;draw()
+ draw()
 }
 const canvas=$('chart'),ctx=canvas.getContext('2d')
 let left,step
 function draw(){
- const w=canvas.clientWidth,rowHeight=58,bottom=182+rowHeight*groups.length,h=bottom+24,dpr=window.devicePixelRatio||1
+ const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
+ const price=hiddenPanes.has('price')?0:largePanes.has('price')?420:182
+ const height=k=>largePanes.has(k)?212:58
+ const bottom=visible.reduce((sum,[,k])=>sum+height(k),price)
+ const w=canvas.clientWidth,h=bottom?bottom+24:60,dpr=window.devicePixelRatio||1
+ const research=period===3&&session!=='night'
+ $('setupA').disabled=$('setupB').disabled=!research
+ $('setupStatus').textContent=!price?'請先顯示主圖':research?'':'請切換至全日或日盤 3 分 K'
+ $('bands').firstChild.textContent=bandChecks.every(c=>c.checked)?'關閉底色':'開啟底色'
  canvas.style.height=h+"px";canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
  ctx.font='12px system-ui';ctx.fillStyle='#496177'
  $('detail').replaceChildren();$('legend').replaceChildren()
+ if(!bottom){ctx.fillText("請勾選上方圖表以顯示",15,35);return}
  if(!view.length){ctx.fillText('此時段沒有資料',15,40);return}
  left=w<580?5:12;step=(w-left-65)/view.length
  const x=i=>left+(i+.5)*step,cur=view[selected]
@@ -654,17 +749,33 @@ function draw(){
  }
  view.forEach((r,i)=>{
  if(r.session==='night'){ctx.fillStyle='#f3f7fc';ctx.fillRect(left+i*step,0,step+.4,bottom)}
+ const band=bandIndex(r.direction?.[2])
+ if(price&&bandChecks[band]?.checked){
+   ctx.fillStyle=bands[band][1];ctx.fillRect(left+i*step,0,step+.25,price)
+ }
  if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,bottom,'#718798');ctx.setLineDash([])}
  })
- const y=scale(view.flatMap(r=>[r.l,r.h]),12,134),vol=Math.max(1,...view.map(r=>r.volume))
+ if(price){
+ const y=scale(view.flatMap(r=>[r.l,r.h]),18,price-54),vol=Math.max(1,...view.map(r=>r.volume))
  view.forEach((r,i)=>{
  let color=r.c>=r.o?'#ce4b42':'#00836d',width=Math.max(1,step*.72)
  line(x(i),y(r.h),x(i),y(r.l),color)
  ctx.fillStyle=color;ctx.fillRect(x(i)-width/2,y(Math.max(r.o,r.c)),width,Math.max(1,Math.abs(y(r.o)-y(r.c))))
- ctx.fillStyle=color+'77';ctx.fillRect(x(i)-width/2,177,width,-25*r.volume/vol)
+ ctx.fillStyle=color+'77';ctx.fillRect(x(i)-width/2,price-5,width,-25*r.volume/vol)
+ if(research&&r.setup&&$('setup'+r.setup).checked){
+   const px=x(i),py=y(r.h)-9
+   ctx.fillStyle=r.setup==='A'?'#005e74':'#964400'
+   ctx.beginPath()
+   if(r.setup==='A')ctx.arc(px,py,3.5,0,Math.PI*2)
+   else{ctx.moveTo(px,py-5);ctx.lineTo(px+4,py);ctx.lineTo(px,py+5);ctx.lineTo(px-4,py)}
+   ctx.fill()
+ }
  })
- groups.forEach(([name,k,n],j)=>{
- const top=182+j*rowHeight,styles=plots[k],series=view.map(r=>values(r,k,n))
+ }
+ let offset=price
+ visible.forEach(([name,k,n])=>{
+ const top=offset,rowHeight=height(k),styles=plots[k],series=view.map(r=>values(r,k,n))
+ offset+=rowHeight
  const nums=series.flat().filter(v=>v!=null)
  const color=(a,v)=>v<0&&styles[a][2]||styles[a][1]
  line(0,top,w,top,'#d7e0eb')
@@ -742,14 +853,11 @@ function point(e){
  let px=e.clientX-canvas.getBoundingClientRect().left
  selected=Math.max(0,Math.min(view.length-1,Math.floor((px-left)/step)))
  draw()
- let tip=$('tip'),r=view[selected]
- tip.textContent=[barTime(r),...groups.map(([label,k,n])=>label+'  '+values(r,k,n).map(fmt).join(' / '))].join('\n')
- tip.hidden=false;tip.style.left=px>canvas.clientWidth/2?'6px':'';tip.style.right=px<=canvas.clientWidth/2?'6px':''
 }
-canvas.onpointermove=point;canvas.onclick=point;canvas.onpointerleave=()=>$('tip').hidden=true
+canvas.onpointermove=point;canvas.onclick=point
 canvas.onkeydown=e=>{
  if(!view.length||!['ArrowLeft','ArrowRight'].includes(e.key))return
- e.preventDefault();$('tip').hidden=true;selected=Math.max(0,Math.min(view.length-1,selected+(e.key==='ArrowLeft'?-1:1)));draw()
+ e.preventDefault();selected=Math.max(0,Math.min(view.length-1,selected+(e.key==='ArrowLeft'?-1:1)));draw()
 }
 $('sessions').onclick=e=>{
  if(!e.target.dataset.s)return
