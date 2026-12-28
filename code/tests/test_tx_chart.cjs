@@ -88,3 +88,18 @@ assert.equal(buttons[1]['aria-expanded'],'true')
 layout.showTool(null)
 assert.ok(panels.every(key=>controls[key].hidden))
 console.log('TX chart layout OK')
+
+const drawSetup=new Function(script.slice(script.indexOf('function drawSetup('),script.indexOf('function draw('))+';return drawSetup')()
+for(const width of [1,1.86,4,12]){
+ const radius=Math.min(width/2,2)
+ const points=[]
+ const ctx={beginPath(){},fill(){},arc(x,y,r){points.push([x,y,r])},
+   moveTo(x,y){points.push([x,y])},lineTo(x,y){points.push([x,y])}}
+ drawSetup(ctx,'A',30,20,width)
+ assert.deepEqual(points.pop(),[30,17-radius,radius])
+ drawSetup(ctx,'B',30,20,width)
+ assert.equal(points[1][0],30+radius)
+ assert.equal(points[3][0],30-radius)
+ assert.deepEqual(points[2],[30,17])
+}
+console.log('TX setup marker geometry OK')

@@ -882,6 +882,21 @@ function filter(keep=false){
 }
 const canvas=$('chart'),ctx=canvas.getContext('2d')
 let left,step
+function drawSetup(ctx,kind,x,high,bodyWidth){
+ const radius=Math.min(bodyWidth/2,2)
+ const halfHeight=kind==='A'?radius:radius*1.3
+ const y=high-3-halfHeight
+ ctx.fillStyle=kind==='A'?'#005e74':'#964400'
+ ctx.beginPath()
+ if(kind==='A')ctx.arc(x,y,radius,0,Math.PI*2)
+ else{
+   ctx.moveTo(x,y-halfHeight)
+   ctx.lineTo(x+radius,y)
+   ctx.lineTo(x,y+halfHeight)
+   ctx.lineTo(x-radius,y)
+ }
+ ctx.fill()
+}
 function draw(){
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
  const price=hiddenPanes.has('price')?0:paneHeight('price')
@@ -926,12 +941,7 @@ function draw(){
  ctx.fillStyle=color;ctx.fillRect(x(i)-width/2,y(Math.max(r.o,r.c)),width,Math.max(1,Math.abs(y(r.o)-y(r.c))))
  ctx.fillStyle=color+'77';ctx.fillRect(x(i)-width/2,price-5,width,-25*r.volume/vol)
  if(research&&r.setup&&$('setup'+r.setup).checked){
-   const px=x(i),py=y(r.h)-9
-   ctx.fillStyle=r.setup==='A'?'#005e74':'#964400'
-   ctx.beginPath()
-   if(r.setup==='A')ctx.arc(px,py,3.5,0,Math.PI*2)
-   else{ctx.moveTo(px,py-5);ctx.lineTo(px+4,py);ctx.lineTo(px,py+5);ctx.lineTo(px-4,py)}
-   ctx.fill()
+   drawSetup(ctx,r.setup,x(i),y(r.h),width)
  }
  })
  }
