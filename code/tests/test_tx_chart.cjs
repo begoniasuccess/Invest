@@ -33,17 +33,21 @@ for(const sign of [1,-1]){
  const minutes=new Map([3,4,5].map(i=>[i*60000,{attack:[10+(i===5?-1:2)*sign,10]}]))
  const a=sign>0?'A':'AN',b=sign>0?'B':'BN'
  for(const direction of [null,[0,-sign,0],[0,0,1500],[0,-sign,3000],[0,sign,-5000]]){
-   assert.deepEqual(setup({...r,direction},prev,minutes),[a,b])
+   assert.deepEqual(setup({...r,direction},prev,minutes,0,0),[a,b])
  }
- assert.deepEqual(setup({...r,session:'night'},prev,minutes),[])
- assert.deepEqual(setup(r,undefined,minutes),[a])
- assert.deepEqual(setup(r,{...prev,end:0},minutes),[a])
- assert.deepEqual(setup(r,{...prev,orders:null},minutes),[a])
+ assert.deepEqual(setup({...r,session:'night'},prev,minutes,0,0),[])
+ assert.deepEqual(setup(r,prev,minutes,3,1),[a,b])
+ assert.deepEqual(setup(r,prev,minutes,4,1),[b])
+ assert.deepEqual(setup(r,prev,minutes,3,2),[a])
+ assert.deepEqual(setup(r,prev,minutes,220,200),[])
+ assert.deepEqual(setup(r,undefined,minutes,0,0),[a])
+ assert.deepEqual(setup(r,{...prev,end:0},minutes,0,0),[a])
+ assert.deepEqual(setup(r,{...prev,orders:null},minutes,0,0),[a])
  minutes.get(180000).attack=[10-5*sign,10]
- assert.deepEqual(setup(r,prev,minutes),[sign>0?'AN':'A',b])
+ assert.deepEqual(setup(r,prev,minutes,0,0),[sign>0?'AN':'A',b])
  minutes.get(240000).attack=[null,10]
- assert.deepEqual(setup(r,prev,minutes),[b])
- assert.deepEqual(setup({...r,orders:prev.orders},prev,minutes),[])
+ assert.deepEqual(setup(r,prev,minutes,0,0),[b])
+ assert.deepEqual(setup({...r,orders:prev.orders},prev,minutes,0,0),[])
 }
 assert.ok(!html.includes('id="tip"'))
 console.log('TX chart markers OK')
@@ -104,7 +108,7 @@ console.log('TX chart layout OK')
 
 const drawSetup=new Function(script.slice(script.indexOf('function drawSetup('),script.indexOf('function draw('))+';return drawSetup')()
 for(const width of [1,1.86,4,12]){
- const radius=Math.min(width/2,4)
+ const radius=Math.max(.5,Math.min(width*.32,2.5))
  const points=[]
  const ctx={beginPath(){},fill(){},arc(x,y,r){points.push([x,y,r])},
    moveTo(x,y){points.push([x,y])},lineTo(x,y){points.push([x,y])}}

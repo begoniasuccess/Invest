@@ -51,7 +51,9 @@
       const content = frame.contentDocument.body;
       if (!content) return;
       observer = new ResizeObserver(() => {
-        frame.style.height = Math.ceil(content.getBoundingClientRect().height + 24) + "px";
+        const extra = content.classList.contains("charts") ? 0 : 24;
+        const height = Math.ceil(content.getBoundingClientRect().height + extra);
+        if (height && frame.style.height !== height + "px") frame.style.height = height + "px";
       });
       observer.observe(content);
     }
