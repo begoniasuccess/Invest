@@ -127,3 +127,14 @@ assert.deepEqual(plotKeys.filter(k=>setupApplies('A',k)),['direction','attack'])
 assert.deepEqual(plotKeys.filter(k=>setupApplies('B',k)),['direction','attack','orders'])
 assert.ok(!plotKeys.some(k=>setupApplies(null,k)))
 console.log('TX subplot markers OK')
+
+const {allGroups,plots,guide,seriesColor}=new Function(script.slice(script.indexOf('const allGroups='),script.indexOf('function renderGuide('))+';return {allGroups,plots,guide,seriesColor}')()
+for(const [,key,count] of allGroups){
+ assert.equal(guide[key].labels.length,count)
+ assert.equal(plots[key].length,count)
+ assert.ok(guide[key].note)
+}
+assert.deepEqual(guide.direction.labels,['散戶方向','主力方向','主散總和'])
+assert.equal(seriesColor(plots.flow[0],-1),plots.flow[0][2])
+assert.equal(seriesColor(plots.flow[0],0),plots.flow[0][1])
+console.log('TX indicator guide OK')

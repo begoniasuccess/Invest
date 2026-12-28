@@ -86,6 +86,15 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 #toolTabs button:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 3px 0 2px}
 #toolTabs button[aria-expanded=true]:after{transform:rotate(225deg);margin-top:3px}
 #toolTabs svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#guideHead,#guideValues,.guideEntry{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+#guideValues{margin:8px 0;gap:6px}
+.guideEntry{gap:5px;background:white;border:1px solid #dce5ed;border-radius:6px;padding:4px 8px}
+.guideEntry b{font-variant-numeric:tabular-nums}
+#guidePanel .swatch{width:11px;height:11px;border:0;border-radius:2px}
+#guidePanel .line,#guidePanel .step{height:3px;width:14px}
+#guidePanel .area{opacity:.75}
+#guideNote{line-height:1.6}
+#guideSource{display:block;margin-top:4px;overflow-wrap:anywhere}
 #toolTabs .attention{color:#994711;background:#fff4df}
 .toolPanel{background:#f7fafc;border:1px solid #e1eaf0;padding:8px 12px;border-radius:8px;margin-bottom:8px}
 .toolPanel summary{cursor:pointer;color:#52697c}
@@ -228,6 +237,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <div id="controls">
  <div id="toolTabs">
   <button aria-controls="displayPanel" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 9h16M2 13h16"/></svg>圖表顯示</button>
+  <button aria-controls="guidePanel" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 6h.01"/></svg>附圖圖例</button>
   <button aria-controls="markPanel" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 18V3h12l-3 4 3 4H4"/></svg>條件標記</button>
   <button aria-controls="auditPanel" aria-expanded="false" id="auditButton"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m6 10 3 3 5-6"/></svg>資料檢查</button>
   <span id="barCount" class="push"></span>
@@ -235,6 +245,13 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
  <div class="toolPanel" id="displayPanel" hidden>
   <div id="panes" class="flex"></div>
   <small>點選圖名可切換顯示。上下拖曳右側刻度或圖表下緣調整高度，雙擊還原。</small>
+ </div>
+ <div class="toolPanel" id="guidePanel" hidden>
+  <div id="guideHead"><select id="guideSelect" aria-label="選擇附圖說明"></select><small>依左上角數字由左至右排列，移動游標可對照原值。</small><small id="guideTime" class="push"></small></div>
+  <div id="guideValues"></div>
+  <div id="guideNote"></div>
+  <small id="guideSource"></small>
+  <small>K 代表千，M 代表百萬，— 代表缺值。多分 K 的附圖顯示棒末一分鐘的值。</small>
  </div>
  <div class="toolPanel" id="markPanel" hidden>
   <div class="flex" id="bands"><b>主散總和（棒末）</b></div>
@@ -279,6 +296,62 @@ const plots={
  flow:[['bar','#e88a16','#3186eb']],
  iv:[['step','#8856dd']],
  atm:[['area','#138987']]
+}
+const guide={
+ direction:{
+  labels:['散戶方向','主力方向','主散總和'],
+  note:'紅線為綠柱與藍柱的總和。正值代表買方較強，負值代表賣方較強。主圖與附圖的底色依第三個數字判定。'
+ },
+ attack:{
+  labels:['買方攻擊量','賣方攻擊量'],
+  note:'紅柱減綠柱是該分鐘的攻擊差。日盤 3 分 K 的研究標記會加總三分鐘的攻擊差，不能只看棒末兩個數字。'
+ },
+ orders:{
+  labels:['掛單 open','掛單 low','掛單 W（high）'],
+  source:'trade_info',
+  note:'菱形條件比較第三欄紅線 W 與前一棒的差。主散為正看 W 增加，為負看 W 減少。前兩欄的交易人分類與 W 的計算公式尚未核實。'
+ },
+ money:{
+  labels:['金流 open','金流 high','金流 low','金流 close'],
+  source:'opmf_acc',
+  note:'前兩個數字是柱，後兩個是線。各欄與買權、賣權及買賣方的對應尚未核實，請勿只憑顏色判斷。'
+ },
+ flow:{labels:['選擇權訂單流'],note:'只有一個數字。正值為橘柱，負值為藍柱。顏色依數值正負切換。'},
+ iv:{labels:['隱含波動率（IV）'],note:'紫色階梯線顯示由選擇權價格反映的預期波動程度。數字越高代表預期波動越大，沒有指定漲跌方向。'},
+ atm:{labels:['價平時間價值'],note:'青綠面積圖顯示價平選擇權權利金中，扣除內含價值後的時間價值。'}
+}
+function seriesColor(style,value){
+ return value<0&&style[2]||style[1]
+}
+function renderGuide(){
+ if($('guidePanel').hidden)return
+ const key=$('guideSelect').value,entry=guide[key]
+ if(!entry)return
+ const row=view[selected],numbers=row?values(row,key,entry.labels.length):[]
+ $('guideTime').textContent=row?barTime(row):''
+ let example=''
+ if(numbers.length&&numbers.every(Number.isFinite)){
+   if(key==='direction'&&numbers[0]+numbers[1]===numbers[2])example='本棒 '+fmt(numbers[0])+' ＋ ('+fmt(numbers[1])+') ＝ '+fmt(numbers[2])+'。'
+   if(key==='attack')example='棒末攻擊差 '+fmt(numbers[0]-numbers[1])+'。'
+ }
+ $('guideNote').textContent=example+entry.note
+ $('guideSource').textContent=entry.source?'來源 '+entry.source+'，英文欄名只用於辨識數列，與 K 棒價格無關。':''
+ const host=$('guideValues')
+ if(host.dataset.key!==key){
+   host.dataset.key=key
+   host.replaceChildren(...entry.labels.map((label,i)=>{
+     const item=node('div','','guideEntry'),style=plots[key][i]
+     const shape={bar:'柱',line:'線',step:'階梯線',area:'面積'}[style[0]]
+     item.append(node('small',String(i+1)),node('i','','swatch '+style[0]),node('span',label),node('small',shape),node('b',''))
+     return item
+   }))
+ }
+ Array.from(host.children).forEach((item,i)=>{
+   const color=seriesColor(plots[key][i],numbers[i])
+   item.children[1].style.backgroundColor=color
+   item.lastChild.textContent=fmt(numbers[i])
+   item.lastChild.style.color=numbers[i]==null?'#778899':color
+ })
 }
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2})
 const values=(r,k,n)=>Array.from({length:n},(_,i)=>n===1?r[k]:r[k]?.[i])
@@ -971,6 +1044,7 @@ function draw(){
  canvas.style.height=h+"px";canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
  ctx.font='12px system-ui';ctx.fillStyle='#496177'
  $('detail').replaceChildren();$('legend').replaceChildren()
+ renderGuide()
  $('grips').hidden=!view.length
  if(view.length)positionGrips()
  if(!bottom){step=0;ctx.fillText("請展開「圖表顯示」選擇要看的圖表",15,35);return}
@@ -1013,7 +1087,7 @@ function draw(){
  const top=offset,rowHeight=paneHeight(k),styles=plots[k],series=view.map(r=>values(r,k,n))
  offset+=rowHeight
  const nums=series.flat().filter(v=>v!=null)
- const color=(a,v)=>v<0&&styles[a][2]||styles[a][1]
+ const color=(a,v)=>seriesColor(styles[a],v)
  line(0,top,w,top,'#d7e0eb')
  text(name,6,top+15,'#183447')
  let pos=12+ctx.measureText(name).width
@@ -1148,11 +1222,14 @@ if(charts){
  input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
  try{const n=Number(localStorage.getItem('tx-chart-minutes'));if(Number.isInteger(n)&&n>=1&&n<=840)period=n}catch{}
  restoreLayout()
+ for(const [name,key] of allGroups)$('guideSelect').add(new Option(name,key))
+ $('guideSelect').onchange=e=>{e.stopPropagation();renderGuide()}
  $('toolTabs').onclick=e=>{
    const button=e.target.closest('button')
    if(!button)return
    const id=button.getAttribute('aria-controls')
    showTool($(id).hidden?id:null)
+   renderGuide()
    saveLayout()
  }
  setPeriod(period)
