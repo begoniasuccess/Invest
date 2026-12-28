@@ -940,6 +940,10 @@ function zoom(scale,index=selected){
 }
 const canvas=$('chart'),ctx=canvas.getContext('2d')
 let left,step
+function setupApplies(kind,key){
+ return (kind==='A'||kind==='B')&&
+   (key==='direction'||key==='attack'||(kind==='B'&&key==='orders'))
+}
 function drawSetup(ctx,kind,x,high,bodyWidth){
  const radius=Math.min(bodyWidth/2,4)
  const halfHeight=kind==='A'?radius:radius*1.3
@@ -962,7 +966,7 @@ function draw(){
  const w=canvas.clientWidth,h=bottom?bottom+24:60,dpr=window.devicePixelRatio||1
  const research=period===3&&session!=='night'
  $('setupA').disabled=$('setupB').disabled=!research
- $('setupStatus').textContent=!price?'請先顯示主圖':research?'':'請切換至全日或日盤 3 分 K'
+ $('setupStatus').textContent=research?'':'請切換至全日或日盤 3 分 K'
  $('bands').firstChild.textContent=bandChecks.every(c=>c.checked)?'關閉底色':'開啟底色'
  canvas.style.height=h+"px";canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
  ctx.font='12px system-ui';ctx.fillStyle='#496177'
@@ -972,7 +976,10 @@ function draw(){
  if(!bottom){step=0;ctx.fillText("請展開「圖表顯示」選擇要看的圖表",15,35);return}
  if(!view.length){ctx.fillText('此時段沒有資料',15,40);return}
  left=w<580?5:12;step=(w-left-65)/view.length
- const x=i=>left+(i+.5)*step,cur=view[selected]
+ const x=i=>left+(i+.5)*step,cur=view[selected],bodyWidth=Math.max(1,step*.72)
+ const marks=view.map(r=>research&&r.setup&&$('setup'+r.setup).checked?r.setup:null)
+ // 主散方向是第一張附圖，緊接主圖；隱藏主圖時由畫布頂端開始。
+ const bandHeight=price+(visible[0]?.[1]==='direction'?paneHeight('direction'):0)
  const line=(a,b,c,d,color)=>{ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke()}
  const text=(s,a,b,c='#597182')=>{ctx.fillStyle=c;ctx.fillText(s,a,b)}
  const split=i=>i&&(view[i].session!==view[i-1].session||view[i].stamp-view[i-1].end!==60000)
@@ -986,21 +993,19 @@ function draw(){
  view.forEach((r,i)=>{
  if(r.session==='night'){ctx.fillStyle='#f3f7fc';ctx.fillRect(left+i*step,0,step+.4,bottom)}
  const band=bandIndex(r.direction?.[2])
- if(price&&bandChecks[band]?.checked){
-   ctx.fillStyle=bands[band][1];ctx.fillRect(left+i*step,0,step+.25,price)
+ if(bandHeight&&bandChecks[band]?.checked){
+   ctx.fillStyle=bands[band][1];ctx.fillRect(left+i*step,0,step+.25,bandHeight)
  }
  if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,bottom,'#718798');ctx.setLineDash([])}
  })
  if(price){
  const y=scale(view.flatMap(r=>[r.l,r.h]),18,price-54),vol=Math.max(1,...view.map(r=>r.volume))
  view.forEach((r,i)=>{
- let color=r.c>=r.o?'#ce4b42':'#00836d',width=Math.max(1,step*.72)
+ let color=r.c>=r.o?'#ce4b42':'#00836d',width=bodyWidth
  line(x(i),y(r.h),x(i),y(r.l),color)
  ctx.fillStyle=color;ctx.fillRect(x(i)-width/2,y(Math.max(r.o,r.c)),width,Math.max(1,Math.abs(y(r.o)-y(r.c))))
  ctx.fillStyle=color+'77';ctx.fillRect(x(i)-width/2,price-5,width,-25*r.volume/vol)
- if(research&&r.setup&&$('setup'+r.setup).checked){
-   drawSetup(ctx,r.setup,x(i),y(r.h),width)
- }
+ if(marks[i])drawSetup(ctx,marks[i],x(i),y(r.h),width)
  })
  }
  let offset=price
@@ -1020,11 +1025,16 @@ function draw(){
  if(!nums.length)return
  const count=styles.filter(([type])=>type==='bar').length
  const base=top+rowHeight-6
- const project=scale(count?[0,...nums]:nums,top+22,base-top-22)
+ const marked=marks.some(kind=>setupApplies(kind,k))
+ const plotTop=top+(marked?32:22)
+ if(marked)marks.forEach((kind,i)=>{
+   if(setupApplies(kind,k))drawSetup(ctx,kind,x(i),plotTop,bodyWidth)
+ })
+ const project=scale(count?[0,...nums]:nums,plotTop,base-plotTop)
  if(count){
    const zero=project(0)
    line(left,zero,w-65,zero,'#8896a8')
-   if(zero>top+34&&zero<base-12)text('0',w-59,zero+4)
+   if(zero>plotTop+12&&zero<base-12)text('0',w-59,zero+4)
  }
  styles.forEach(([type,ink],a)=>{
    let segmentLeft

@@ -120,3 +120,10 @@ assert.equal(chooseDay(days,'','21','22'),'21')
 assert.equal(chooseDay(days,'',null,'22'),'22')
 assert.equal(chooseDay(days,'',null,'20'),'23')
 console.log('TX zoom and date preference OK')
+
+const setupApplies=new Function(script.slice(script.indexOf('function setupApplies('),script.indexOf('function drawSetup('))+';return setupApplies')()
+const plotKeys=['direction','attack','orders','money','flow','iv','atm']
+assert.deepEqual(plotKeys.filter(k=>setupApplies('A',k)),['direction','attack'])
+assert.deepEqual(plotKeys.filter(k=>setupApplies('B',k)),['direction','attack','orders'])
+assert.ok(!plotKeys.some(k=>setupApplies(null,k)))
+console.log('TX subplot markers OK')
