@@ -262,6 +262,11 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <small id="setupStatus"></small>
   </div>
   <details><summary>研究條件說明</summary><small>兩種圖記均要求主散絕對值大於 2,000 且不超過 4,000，主力同向。攻擊取三分鐘紅減綠加總，拉回與掛單變化均比較前一棒。只標示研究條件，未檢查後續突破或進場時段。</small></details>
+  <div class="flex" id="divergences"><b>金流背離 · 5 分 K</b><small id="divStatus"></small></div>
+  <details><summary>背離判定與研究篩選</summary>
+   <div class="flex"><label><input type="checkbox" id="studyOnly">只看上次研究取樣的事件</label></div>
+   <small>三角形比較全市場與主力各自的「買權減賣權」。空心圓只比較同一種權利的總和與主力。兩者一正一負才算背離。日夜盤分開，僅標記新出現或方向對調的棒，零值不算背離。研究篩選會讓綜合、買權、賣權各自間隔至少 30 分鐘，並排除收盤前不足 30 分鐘的事件。</small>
+  </details>
  </div>
  <div class="toolPanel" id="auditPanel" hidden>
   <small id="counts"></small><div id="dayAudit"></div>
@@ -848,6 +853,42 @@ function setup(r,prev,minutes){
     sign*(r.c-prev.c)<0&&Number.isFinite(r.orders?.[2])&&Number.isFinite(prev.orders?.[2])&&
     sign*(r.orders[2]-prev.orders[2])>0)return 'B'
 }
+const divTypes=[
+ ['▲','市場空、主力多','#883ac4'],['▼','市場多、主力空','#df6500'],
+ ['○','買權背離','#125ae2'],['○','賣權背離','#85441e']
+]
+function opposite(a,b){
+ if(!Number.isFinite(a)||!Number.isFinite(b))return null
+ return a*b<0?Math.sign(b):0
+}
+function flowSigns(money){
+ const [call,put,mainCall,mainPut]=money||[]
+ const net=[call,put,mainCall,mainPut].every(Number.isFinite)
+   ?opposite(call-put,mainCall-mainPut):null
+ return [net,opposite(call,mainCall),opposite(put,mainPut)]
+}
+// Detect before viewport slicing so zooming cannot create a new onset.
+function markDivergences(bars){
+ let previous,last
+ bars.forEach((r,i)=>{
+   const prev=bars[i-1],signs=flowSigns(r.money)
+   r.divs=[];r.studyDivs=[]
+   if(!prev||prev.session!==r.session)last=[-Infinity,-Infinity,-Infinity]
+   else if(r.stamp-prev.stamp===300000){
+     signs.forEach((sign,k)=>{
+       if(!sign||previous[k]===null||sign===previous[k])return
+       const type=k===0?(sign>0?0:1):k+1
+       r.divs.push(type)
+       const end=bars[i+6]
+       if(r.stamp-last[k]>=1800000&&end?.session===r.session&&end.stamp-r.stamp===1800000){
+         r.studyDivs.push(type)
+         last[k]=r.stamp
+       }
+     })
+   }
+   previous=signs
+ })
+}
 function showTool(id){
  for(const button of $('toolTabs').querySelectorAll('button')){
    const key=button.getAttribute('aria-controls')
@@ -858,7 +899,9 @@ function showTool(id){
 const layoutKey='tx-chart-layout-v1'
 const hiddenPanes=new Set(),heights=new Map()
 const panes=()=>[['主圖','price'],...groups]
-const paneHeight=k=>heights.get(k)??(k==='price'?182:58)
+let moneySpace=0
+const baseHeight=k=>heights.get(k)??(k==='price'?182:58)
+const paneHeight=k=>baseHeight(k)+(k==='money'?moneySpace:0)
 const clampHeight=(k,h)=>Math.max(k==='price'?110:58,Math.min(800,Math.round(h)))
 const markInputs=()=>[...$('controls').querySelectorAll('input')]
 function saveLayout(){
@@ -920,7 +963,7 @@ function makeGrip(name,k,kind){
  grip.onpointerdown=e=>{
    if(e.button!==0||drag)return
    grip.setPointerCapture(e.pointerId)
-   drag={id:e.pointerId,y:e.clientY,h:paneHeight(k)}
+   drag={id:e.pointerId,y:e.clientY,h:baseHeight(k)}
    grip.classList.add('dragging')
  }
  grip.onpointermove=e=>{
@@ -934,7 +977,7 @@ function makeGrip(name,k,kind){
  grip.onkeydown=e=>{
    if(!['ArrowUp','ArrowDown'].includes(e.key))return
    e.preventDefault()
-   heights.set(k,clampHeight(k,paneHeight(k)+(e.key==='ArrowUp'?-12:12)))
+   heights.set(k,clampHeight(k,baseHeight(k)+(e.key==='ArrowUp'?-12:12)))
    saveLayout();draw()
  }
  return grip
@@ -965,10 +1008,17 @@ $('bands').firstChild.onclick=()=>{
  const on=!bandChecks.every(c=>c.checked)
  bandChecks.forEach(c=>c.checked=on);saveLayout();draw()
 }
+const divChecks=divTypes.map(([symbol,name,color])=>{
+ const label=node('label',''),check=node('input',''),icon=node('b',symbol)
+ check.type='checkbox';icon.style.color=color;icon.style.fontSize='16px'
+ label.append(check,icon,name);$('divergences').insertBefore(label,$('divStatus'))
+ return check
+})
 $('controls').onchange=()=>{saveLayout();draw()}
 function filter(start){
  const rows=all.filter(r=>session==='all'||r.session===session)
  filtered=aggregate(rows,period)
+ if(period===5)markDivergences(filtered)
  if(period===3){
    const minutes=new Map(rows.map(r=>[r.stamp,r]))
    filtered.forEach((r,i)=>r.setup=setup(r,filtered[i-1],minutes))
@@ -1032,8 +1082,34 @@ function drawSetup(ctx,kind,x,high,bodyWidth){
  }
  ctx.fill()
 }
+function drawDivergences(ctx,types,x,edge,radius){
+ types.forEach((type,i)=>{
+   const y=edge-3-radius-i*(2*radius+2)
+   ctx.beginPath()
+   ctx.fillStyle=ctx.strokeStyle=divTypes[type][2]
+   if(type<2){
+     const dy=type===0?radius:-radius
+     ctx.moveTo(x,y-dy);ctx.lineTo(x+radius,y+dy);ctx.lineTo(x-radius,y+dy)
+     ctx.fill()
+   }else{
+     const stroke=Math.min(1.6,radius*.6)
+     ctx.lineWidth=stroke;ctx.arc(x,y,radius-stroke/2,0,Math.PI*2);ctx.stroke();ctx.lineWidth=1
+   }
+ })
+}
 function draw(){
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
+ const hasMoney=groups.some(([,k])=>k==='money')
+ const enabled=hasMoney&&period===5
+ for(const check of [...divChecks,$('studyOnly')])check.disabled=!enabled
+ $('divStatus').textContent=!hasMoney?'當日無金流附圖':!enabled?'請切換至 5 分 K':$('studyOnly').checked?'研究篩選中':''
+ const field=$('studyOnly').checked?'studyDivs':'divs'
+ const events=view.map(r=>enabled?r[field].filter(type=>divChecks[type].checked):[])
+ const radius=Math.max(1,Math.min(4,(canvas.clientWidth-77)/Math.max(1,view.length)*.4))
+ // Reserve the same rows while panning, even when the densest event leaves view.
+ const stack=enabled?Number(divChecks[0].checked||divChecks[1].checked)
+   +Number(divChecks[2].checked)+Number(divChecks[3].checked):0
+ moneySpace=stack?Math.ceil(stack*(2*radius+2))+2:0
  const price=hiddenPanes.has('price')?0:paneHeight('price')
  const bottom=visible.reduce((sum,[,k])=>sum+paneHeight(k),price)
  const w=canvas.clientWidth,h=bottom?bottom+24:60,dpr=window.devicePixelRatio||1
@@ -1073,12 +1149,14 @@ function draw(){
  if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,bottom,'#718798');ctx.setLineDash([])}
  })
  if(price){
- const y=scale(view.flatMap(r=>[r.l,r.h]),18,price-54),vol=Math.max(1,...view.map(r=>r.volume))
+ const headroom=Math.max(18,moneySpace+3)
+ const y=scale(view.flatMap(r=>[r.l,r.h]),headroom,price-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
  view.forEach((r,i)=>{
  let color=r.c>=r.o?'#ce4b42':'#00836d',width=bodyWidth
  line(x(i),y(r.h),x(i),y(r.l),color)
  ctx.fillStyle=color;ctx.fillRect(x(i)-width/2,y(Math.max(r.o,r.c)),width,Math.max(1,Math.abs(y(r.o)-y(r.c))))
  ctx.fillStyle=color+'77';ctx.fillRect(x(i)-width/2,price-5,width,-25*r.volume/vol)
+ if(events[i].length)drawDivergences(ctx,events[i],x(i),y(r.h),radius)
  if(marks[i])drawSetup(ctx,marks[i],x(i),y(r.h),width)
  })
  }
@@ -1100,7 +1178,8 @@ function draw(){
  const count=styles.filter(([type])=>type==='bar').length
  const base=top+rowHeight-6
  const marked=marks.some(kind=>setupApplies(kind,k))
- const plotTop=top+(marked?32:22)
+ const plotTop=top+(marked?32:22)+(k==='money'?moneySpace:0)
+ if(k==='money'&&moneySpace)events.forEach((types,i)=>drawDivergences(ctx,types,x(i),plotTop,radius))
  if(marked)marks.forEach((kind,i)=>{
    if(setupApplies(kind,k))drawSetup(ctx,kind,x(i),plotTop,bodyWidth)
  })
@@ -1155,6 +1234,10 @@ function draw(){
  text(clock(view[i].stamp).slice(5),Math.max(0,Math.min(w-95,x(i)-40)),h-6)
  }
  $('legend').append(node('b',barTime(cur)+' '+(cur.session==='day'?'日盤':'夜盤')),node('span','　開 '+fmt(cur.o)+'　高 '+fmt(cur.h)+'　低 '+fmt(cur.l)+'　收 '+fmt(cur.c)+'　量 '+fmt(cur.volume)))
+ for(const type of events[selected]){
+   const [symbol,label,color]=divTypes[type],tag=node('b','　'+symbol+' '+label)
+   tag.style.color=color;$('legend').append(tag)
+ }
  let table=document.createElement('table'),head=table.insertRow()
  for(let label of ['時間','收盤','量',...groups.map(g=>g[0])])head.append(node('th',label))
  view.slice(Math.max(0,selected-2),selected+3).forEach(r=>{
