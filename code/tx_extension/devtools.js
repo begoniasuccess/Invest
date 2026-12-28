@@ -176,7 +176,7 @@ chrome.devtools.panels.create("Invest TX","","panel.html",view=>{
       el("dayCount").textContent=keys.map((k,i)=>labels[i]+" "+dailyCounts[k]).join(" · ");
       el("planStatus").textContent=planSummary();
       el("manualCheck").hidden=coreOnly;
-      el("autoStatus").textContent=coreOnly?"第一階段 · 只收主圖、主散方向、攻擊力道、掛單能量。七組讀圖核對暫停。":autoStatus;
+      el("autoStatus").textContent=coreOnly?"第一階段 · 只收主圖、主散方向、攻擊力道、掛單能量。六組讀圖核對暫停。":autoStatus;
       el("stats").textContent=activeKeys().map((k,j)=>{
         const s=stats[k];
         return labels[j]+"  "+s.count+(s.count?"  "+localTime(s.lo)+" ～ "+localTime(s.hi):"");

@@ -311,7 +311,7 @@ def grade_conflicts(q, days):
     previous = dict(zip(days[1:], days))
     cursor = get(q, "archive_progress", {}).get("cursor", 0)
     grades, candidates = {}, {}
-    for stamp, series, count in q.execute("SELECT stamp,series,count(*) FROM quarantine GROUP BY stamp,series"):
+    for stamp, series, count in q.execute("SELECT stamp,series,count(*) FROM quarantine WHERE series != 'iv' GROUP BY stamp,series"):
         day = conflict_day(stamp, following)
         if day is not None and (day in previous or day == days[0]):
             counts = grades.setdefault(str(day), dict(series={}, count=0))["series"]
@@ -330,7 +330,7 @@ def grade_conflicts(q, days):
     for key, grade in grades.items():
         day = date.fromisoformat(key)
         counts = grade["series"]
-        grade["level"] = "iv" if set(counts) == {"iv"} else "review"
+        grade["level"] = "review"
         pairs = candidates.get(day, [])
         if len(pairs) == grade["count"] <= 20 and len({k for k,_ in pairs}) == len(pairs):
             try:
@@ -356,12 +356,12 @@ def conflict_days(q, days, core=False):
 def capture_plan(days, verified, items, upcoming=None, upcoming_gaps=None):
     """Only explicitly known sessions may suppress a download. Ends are inclusive."""
     sessions = []
-    gaps = {k: [] for k in tx.NAMES}
+    gaps = {k: [] for k in tx.ACTIVE}
     calendar = days + ([upcoming] if upcoming and upcoming_gaps else [])
     for prev, day in zip(calendar, calendar[1:]):
         item = items.get(str(day), {})
         missing = upcoming_gaps if day == upcoming else item.get("gaps")
-        if day not in verified and (not missing or set(missing) != set(tx.NAMES)):
+        if day not in verified and (not missing or set(missing) != set(tx.ACTIVE)):
             continue
         try:
             windows = tx.sessions(day, prev)
@@ -421,7 +421,7 @@ def inventory(q, target, covered, full=False):
         hashes = sorted(h for h,a,b in files if a<=hi and b>=lo)
         if not hashes:
             continue
-        sig = tx.digest(json.dumps([2,windows,hashes]).encode())
+        sig = tx.digest(json.dumps([3,windows,hashes]).encode())
         if old.get(key,{}).get("sig")==sig:
             items[key] = old[key]
             continue
@@ -628,11 +628,13 @@ def capture_window(q):
     if not spans:
         return None
     lo, hi = min(spans[-1]), max(spans[0])
-    have = {n:set() for n in tx.NAMES}
+    have = {n:set() for n in tx.ACTIVE}
     required = {"TX1": set(tx.KEYS)}
-    for key, (_, _, fields) in tx.FIELDS.items():
-        required.setdefault("iv" if key == "atm" else key, set()).update(fields.split())
+    for key, (_, _, fields) in tx.MINUTE_FIELDS.items():
+        required.setdefault(key, set()).update(fields.split())
     for name, rows in tx.cached(tx.ROOT, (lo, hi)):
+        if name not in have:
+            continue
         have[name].update(r["time"] for r in rows if lo <= r["time"] <= hi and required[name] <= r.keys())
     complete = set.intersection(*have.values())
     start = None

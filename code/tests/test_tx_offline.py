@@ -21,12 +21,23 @@ class OfflineTest(unittest.TestCase):
     def check(self, payload=None):
         return prepare(self.windows, payload, self.root)[0]
 
+    def test_six_sources_ignore_archived_iv(self):
+        data = self.sample(self.stamps)
+        data.pop("iv")
+        report = self.check(data)
+        self.assertTrue(report["ready"])
+        self.assertEqual(len(report["gaps"]), 6)
+        data["iv"] = [dict(time=self.stamps[0], volume=None)]
+        self.assertEqual(self.check(data), report)
+        data["iv"][0]["volume"] = 7
+        self.assertEqual(self.check(data), report)
+
     def test_merge_and_replay(self):
         partial = self.check(self.sample(self.stamps[840:]))
         self.assertFalse(partial["ready"])
         self.assertEqual(partial["audit"]["missing"]["minutes"], 840)
         night = self.sample(self.stamps[:840])
-        night["iv"][0]["volume"] = None
+        night["opof"][0]["low"] = None
         complete = self.check(night)
         self.assertTrue(complete["ready"])
         self.assertEqual(complete["audit"]["nulls"]["minutes"], 1)
@@ -40,7 +51,7 @@ class OfflineTest(unittest.TestCase):
 
     def test_absent_key_is_not_null(self):
         payload = self.sample(self.stamps)
-        del payload["iv"][0]["volume"]
+        del payload["opof"][0]["low"]
         report = self.check(payload)
         self.assertFalse(report["ready"])
         self.assertEqual(report["audit"]["source"]["minutes"], 1)

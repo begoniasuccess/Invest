@@ -13,9 +13,10 @@ from psycopg.types.json import Jsonb
 
 from common import db
 from common.trading_calendar import TX_CLOSED
-from tx_quality import TAIPEI, FIELDS, audit_day, can_advance, expected_minutes, summarize
+from tx_quality import TAIPEI, FIELDS, MINUTE_FIELDS, audit_day, can_advance, expected_minutes, summarize
 
 ROOT = Path(__file__).resolve().parents[1] / "research/tx_chip_feasibility/cache"
+ACTIVE = ("TX1", *MINUTE_FIELDS)
 NAMES = ("TX1", *(k for k in FIELDS if k != "atm"))
 KEYS = ("open", "high", "low", "close", "volume")
 
@@ -25,8 +26,8 @@ def digest(data):
 
 
 def clean(payload, end, *, conflicts=None):
-    if not isinstance(payload, dict) or set(payload) != set(NAMES):
-        raise ValueError("請使用 Invest TX 匯出的七組資料")
+    if not isinstance(payload, dict) or set(payload) not in (set(NAMES), set(ACTIVE)):
+        raise ValueError("請使用 Invest TX 匯出的六組資料")
     result = {}
     for name, rows in payload.items():
         if not isinstance(rows, list) or len(rows) > 30000:
@@ -148,6 +149,8 @@ def prepare(windows, payload=None, root=ROOT):
     sources = {}
 
     def merge(name, rows):
+        if name not in ACTIVE:
+            return
         for row in rows:
             t = row["time"]
             if t not in expected:
@@ -171,22 +174,22 @@ def prepare(windows, payload=None, root=ROOT):
         if None in (o, h, l, c, v) or not l <= min(o, c) <= max(o, c) <= h or v < 0:
             raise ValueError("K 線欄位缺漏或高低價異常")
         row = {}
-        for name, (_, column, fields) in FIELDS.items():
-            raw = sources.get((t, "iv" if name == "atm" else name), {})
+        for name, (_, column, fields) in MINUTE_FIELDS.items():
+            raw = sources.get((t, name), {})
             vals = [raw.get(k) for k in fields.split()]
             row[column] = vals[0] if len(vals) == 1 else vals
         normalized[t] = row
     audit = summarize(expected, bars, sources, normalized)
-    complete = {t for t in bars if all((t, k) in sources for k in NAMES)}
+    complete = {t for t in bars if all((t, k) in sources for k in ACTIVE)}
     fingerprint = digest(json.dumps([sources[k] for k in sorted(sources)], sort_keys=True).encode())
     if payload is not None and any(payload.values()):
         store(root, payload)
-    required = {n: set() for n in NAMES}
+    required = {n: set() for n in ACTIVE}
     required["TX1"].update(KEYS)
-    for key, (_, _, cols) in FIELDS.items():
-        required["iv" if key == "atm" else key].update(cols.split())
+    for key, (_, _, cols) in MINUTE_FIELDS.items():
+        required[key].update(cols.split())
     missing = {n: sorted(t for t in expected if not required[n] <= sources.get((t, n), {}).keys())
-               for n in NAMES}
+               for n in ACTIVE}
     gaps = {}
     for name, times in missing.items():
         ranges = []
@@ -227,14 +230,14 @@ def write_day(conn, day, previous, windows, sources, rows, audit, *, repair=Fals
                     continue
                 cp.write_row(("1m", day, t, "night" if t in night else "day",
                               *(sources[t, "TX1"][k] for k in KEYS)))
-        with cur.copy("COPY tx.indicators(period,stamp,direction,attack,orders,money,flow,iv,atm) FROM STDIN") as cp:
+        with cur.copy("COPY tx.indicators(period,stamp,direction,attack,orders,money,flow) FROM STDIN") as cp:
             for t in stamps:
                 if t in existing_rows:
                     continue
-                cp.write_row(("1m", t, *(rows[t][col] for _, col, _ in FIELDS.values())))
+                cp.write_row(("1m", t, *(rows[t][col] for _, col, _ in MINUTE_FIELDS.values())))
         with cur.copy("COPY tx.source(period,stamp,series,payload) FROM STDIN") as cp:
             for t in stamps:
-                for name in NAMES:
+                for name in ACTIVE:
                     if (t, name) in existing_sources:
                         continue
                     cp.write_row(("1m", t, name, Jsonb(sources[t, name])))
@@ -269,7 +272,7 @@ def commit_cached(conn, day, previous, windows, sources, rows, audit, ahead):
 
 
 def verify_day(conn, day, windows, sources, rows):
-    """Compare all columns and seven raw series, also usable after a restart."""
+    """Compare all columns and six raw series, also usable after a restart."""
     night = expected_minutes(windows[:1])
     with conn.cursor(row_factory=psycopg.rows.tuple_row) as cur:
         cur.execute("""SELECT b.stamp, b.session, b.o,b.h,b.l,b.c,b.volume,to_jsonb(i)
@@ -287,7 +290,7 @@ def verify_day(conn, day, windows, sources, rows):
             return False
         cur.execute("""SELECT stamp,series,payload FROM tx.source
                        WHERE period='1m' AND stamp=ANY(%s)""", (sorted(seen),))
-        return {(t, name): raw for t, name, raw in cur} == sources
+        return {(t, name): raw for t, name, raw in cur if name != "iv"} == sources
 
 
 @contextmanager

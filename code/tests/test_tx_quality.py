@@ -17,15 +17,16 @@ class MinuteAuditTest(unittest.TestCase):
 
     def test_nulls_count_once_and_allow_progress(self):
         self.assertEqual(self.report()["nulls"]["minutes"], 0)
-        self.raw[1, "iv"].update(volume=None, open=None)
-        self.rows[1].update(iv=None, atm=None)
+        self.raw[1, "opof"].update(low=None)
+        self.raw[1, "bs_indicator"].update(close=None)
+        self.rows[1].update(flow=None, attack=[None,0])
         report = self.report()
         self.assertEqual(report["nulls"]["minutes"], 1)
         self.assertEqual(len(report["nulls"]["details"]), 2)
         self.assertTrue(can_advance(report))
 
     def test_missing_key_or_source(self):
-        del self.raw[1, "iv"]["open"]
+        del self.raw[1, "bs_indicator"]["close"]
         del self.raw[1, "opof"]
         self.assertEqual(self.report()["source"]["minutes"], 1)
         self.assertEqual(self.report()["nulls"]["minutes"], 0)
@@ -38,7 +39,7 @@ class MinuteAuditTest(unittest.TestCase):
         self.assertFalse(can_advance(report))
 
     def test_import_mismatch(self):
-        self.rows[1]["iv"] = None
+        self.rows[1]["flow"] = None
         self.assertEqual(self.report()["check"]["minutes"], 1)
         self.assertFalse(can_advance(self.report()))
 

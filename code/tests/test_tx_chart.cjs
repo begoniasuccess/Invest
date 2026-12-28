@@ -129,6 +129,7 @@ assert.ok(!plotKeys.some(k=>setupApplies(null,k)))
 console.log('TX subplot markers OK')
 
 const {allGroups,plots,guide,seriesColor}=new Function(script.slice(script.indexOf('const allGroups='),script.indexOf('function renderGuide('))+';return {allGroups,plots,guide,seriesColor}')()
+assert.deepEqual(allGroups.map(g=>g[1]),['direction','attack','orders','money','flow'])
 for(const [,key,count] of allGroups){
  assert.equal(guide[key].labels.length,count)
  assert.equal(plots[key].length,count)

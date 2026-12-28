@@ -14,7 +14,7 @@ const refs=Object.fromEntries(keys.map(k=>[k,new Map()]));
 const samples=Array.from({length:10},(_,i)=>{
   const time=start+i*60000;
   const values=[[100,101,99,100],[i],[12,34,-22],[10,11],[1,2,3],
-    ["-2.509M","1.059K",5,6],[88],[42.18],[58.25]];
+    ["-2.509M","1.059K",5,6],[88]];
   const nums=values.flat();
   nums[13]=-2509000;
   nums[14]=1059;
@@ -27,7 +27,7 @@ const samples=Array.from({length:10},(_,i)=>{
 });
 for(const count of [3,5,10]){
   const report=check(samples.slice(0,count),refs,count);
-  assert.equal(report.matched,count*20);
+  assert.equal(report.matched,count*18);
   assert.equal(report.payload.TX1.length,count);
   assert.equal(report.payload.opmf_acc[0].open,-2509000);
 }
@@ -40,7 +40,7 @@ assert.equal(check(samples,refs,10).payload,null);
 raw.open=null;
 assert.equal(check(samples,refs,10).payload,null);
 raw.open=-2509000;
-refs.iv.delete(start);
+refs.opof.delete(start);
 assert.equal(check(samples,refs,10).payload,null);
 samples[0].values[0].pop();
 assert.throws(()=>check(samples,refs,10),/欄位/);
@@ -54,17 +54,17 @@ vm.runInContext(`
 `,ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,"../tx_extension/auto.js"),"utf8"),ctx);
 vm.runInContext(`
-  autoRanges=gapIndex(Object.fromEntries(keys.map(k=>[k,k==="iv"?[[start+60000,start+60000]]:[]])));
+  autoRanges=gapIndex(Object.fromEntries(keys.map(k=>[k,k==="opof"?[[start+60000,start+60000]]:[]])));
 `,ctx);
 (async()=>{
   const group=samples.slice(1,4);
-  const row=refs.iv.get(start+60000);
-  refs.iv.delete(start+60000);
+  const row=refs.opof.get(start+60000);
+  refs.opof.delete(start+60000);
   await ctx.submitVerified(group,refs);
-  refs.iv.set(start+60000,{...row,open:-1,high:-1,low:-1,close:-1,volume:-1});
+  refs.opof.set(start+60000,{...row,open:-1,high:-1,low:-1,close:-1,volume:-1});
   await ctx.submitVerified(group,refs);
   assert.equal(ctx.saved.length,0);
-  refs.iv.set(start+60000,row);
+  refs.opof.set(start+60000,row);
   await ctx.submitVerified(group,refs);
   await ctx.submitVerified(group,refs);
   assert.equal(ctx.saved.length,1);

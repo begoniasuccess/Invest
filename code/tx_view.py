@@ -141,7 +141,7 @@ def repair_gaps(request: Request):
                 raise HTTPException(503)
             return JSONResponse(plan, headers={"Access-Control-Allow-Origin": origin, "Vary": "Origin"})
         inventory = tx_worker.get(queue, "inventory", {})
-    missing = {k: [] for k in tx_worker.tx.NAMES}
+    missing = {k: [] for k in tx_worker.tx.ACTIVE}
     for item in inventory.get("items", {}).values():
         if item.get("state") == "partial":
             for key, group in item["gaps"].items():
@@ -239,27 +239,6 @@ def chart_inventory():
         return tx_worker.get(q, "inventory", {})
 
 
-def supplement(day, rows, index):
-    key = str(day)
-    entry = index.get("items", {}).get(key, {})
-    if index.get("grades", {}).get(key, {}).get("level") != "iv" or not entry.get("fingerprint"):
-        return
-    try:
-        windows = tx_worker.tx.sessions(day, date.fromisoformat(entry["previous"]))
-        report, sources, values = tx_worker.tx.prepare(windows)
-        if not report["ready"] or report["fingerprint"] != entry["fingerprint"]:
-            return
-        core = tx_worker.tx_core.records(windows, sources)
-    except (OSError, sqlite3.Error, ValueError):
-        # The optional cache must never make stored core rows unavailable.
-        return
-    if core != {r["stamp"]:(r["session"], r["payload"]) for r in rows}:
-        return
-    for row in rows:
-        v = values[row["stamp"]]
-        row.update(money=v["money"], flow=v["flow"])
-
-
 @app.get("/chart-days")
 def chart_days():
     with connect() as c:
@@ -284,7 +263,6 @@ def minute(day: date, core: bool = False):
                              "WHERE trade_date=%s ORDER BY stamp", (day,)).fetchall()
             if len(rows) != 1140:
                 raise HTTPException(409, "第一階段筆數待核對")
-            supplement(day, rows, chart_inventory())
             for row in rows:
                 raw = row.pop("payload")
                 row.update(zip(("o","h","l","c","volume"),
@@ -294,7 +272,7 @@ def minute(day: date, core: bool = False):
                     row[name] = [raw[key][k] for k in fields.split()]
             return rows
         rows = c.execute("""
-            SELECT stamp, session, o,h,l,c,volume,direction,attack,orders,money,flow,iv,atm
+            SELECT stamp, session, o,h,l,c,volume,direction,attack,orders,money,flow
             FROM tx.bars LEFT JOIN tx.indicators USING(period,stamp)
             WHERE period='1m' AND trade_date=%s ORDER BY stamp
         """, (day,)).fetchall()
@@ -312,7 +290,7 @@ def daily(year: int = Query(0, ge=0, le=2100)):
         if not c.execute("SELECT to_regclass('tx.daily_history') AS t").fetchone()["t"]:
             return dict(years=[], rows=[])
         spans = c.execute('''SELECT series,min(trade_date) lo,max(trade_date) hi,
-            count(distinct trade_date) n FROM tx.daily_history GROUP BY series''').fetchall()
+            count(distinct trade_date) n FROM tx.daily_history WHERE series <> 'iv' GROUP BY series''').fetchall()
         if not spans:
             return dict(years=[], rows=[])
         years = list(range(cutoff.year, 2009, -1))
@@ -326,7 +304,7 @@ def daily(year: int = Query(0, ge=0, le=2100)):
             (lo,hi))}
         groups, variants = {}, {}
         for r in c.execute('''SELECT trade_date,series,payload,received_at FROM tx.daily_history
-                WHERE trade_date BETWEEN %s AND %s ORDER BY trade_date,received_at,version''',(lo,hi)):
+                WHERE series <> 'iv' AND trade_date BETWEEN %s AND %s ORDER BY trade_date,received_at,version''',(lo,hi)):
             d,k = r["trade_date"],r["series"]
             item=groups.setdefault(d,{})
             if k in item:

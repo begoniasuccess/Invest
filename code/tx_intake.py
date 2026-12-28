@@ -18,6 +18,8 @@ def collect(payload, conflicts):
     before = {}
     if times:
         for key, rows in tx.cached(tx.ROOT, (min(times), max(times))):
+            if key == "iv" and not incoming.get(key):
+                continue
             for row in rows:
                 stamp = row["time"]
                 if stamp not in times:
@@ -52,11 +54,11 @@ def collect(payload, conflicts):
     counts["isolated"] = len(conflicts)
     for t in changed:
         existing = before.get(t, {})
-        if all(REQUIRED[k] <= existing.get(k, {}).keys() for k in tx.NAMES):
+        if all(REQUIRED[k] <= existing.get(k, {}).keys() for k in tx.ACTIVE):
             continue
         if all(REQUIRED[k] <= (existing.get(k, {}).keys() |
                                (incoming[k].get(t, {}).keys() if (k,t) not in conflicts else set()))
-               for k in tx.NAMES):
+               for k in tx.ACTIVE):
             counts["filled" if existing else "fresh"] += 1
     return chunks, counts
 

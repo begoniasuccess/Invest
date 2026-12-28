@@ -20,6 +20,7 @@ function pack(parts) {
       if(!old){seen[key].set(row.time,row);payload[key].push(row)}
     }
   }
+  if (!payload.iv.length) delete payload.iv; // Preserve legacy pending IV jobs only.
   return payload;
 }
 const queueDB=new Promise((resolve,reject)=>{

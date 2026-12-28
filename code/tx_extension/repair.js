@@ -11,7 +11,7 @@ function sampleVisible(id,count){
   const plot=canvases.find(c=>rect(c).height>75);
   if(!plot)return "請展開主圖";
   const box=rect(plot);
-  const title=["台指期","Volume","主散方向","攻擊力道","掛單能量","選擇權金流","選擇權訂單流","隱含波動率","價平時間價值"];
+  const title=["台指期","Volume","主散方向","攻擊力道","掛單能量","選擇權金流","選擇權訂單流"];
   const cleanText=s=>s.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,"").replace(/−/g,"-").trim();
   function legends(){
     const walker=doc.createTreeWalker(doc.body,4),texts=[];
@@ -32,7 +32,7 @@ function sampleVisible(id,count){
     })];
     for(let i=1;i<title.length;i++){
       const pos=texts.indexOf(title[i],start);
-      const nums=texts.slice(pos+1,pos+1+[0,1,3,2,3,4,1,1,1][i]);
+      const nums=texts.slice(pos+1,pos+1+[0,1,3,2,3,4,1][i]);
       if(pos<0||!nums.every(n=>/^-?[\d,]+(?:\.\d+)?[KMB]?$/.test(n)))
         throw Error("未讀到 "+title[i]+"，請展開全部附圖");
       result.push(nums);
@@ -113,7 +113,7 @@ function compareRepair(samples,refs,count,now=Date.now()){
     if(!Number.isFinite(time)||localTime(time)!==stamp||time+60000>now||prev&&time!==prev+60000)
       throw Error("時間不連續或尚未收盤，請放大圖表並避開休市時段");
     prev=time;
-    const sizes=[4,1,3,2,3,4,1,1,1];
+    const sizes=[4,1,3,2,3,4,1];
     if(values.length!==sizes.length||sizes.some((n,i)=>!Array.isArray(values[i])||values[i].length!==n))
       throw Error("圖例欄位缺漏");
     const row=values.flat();

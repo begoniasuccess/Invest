@@ -113,7 +113,8 @@ class WorkerTest(unittest.TestCase):
         plan = w.capture_plan(days,{days[2]}, {str(days[1]):report})
         self.assertEqual(len(plan["sessions"]),4)
         self.assertEqual(plan["sessions"][0],[t,t+839*60000])
-        self.assertEqual(plan["gaps"]["iv"][0][0],t+60000)
+        self.assertNotIn("iv",plan["gaps"])
+        self.assertEqual(set(plan["gaps"]),set(w.tx.ACTIVE))
         self.assertEqual(plan["gaps"]["TX1"][0][0],t)
         self.assertEqual(w.capture_plan(days,set(),{})["sessions"],[])
 
@@ -261,9 +262,19 @@ class WorkerTest(unittest.TestCase):
             for i, stamp in enumerate(["2026-12-18 13:44", "2026-12-18 15:00",
                                        "2026-12-19 04:59", "2026-12-19 05:00"]):
                 t = int(datetime.fromisoformat(stamp).replace(tzinfo=w.TAIPEI).timestamp()*1000)
-                q.execute("INSERT INTO quarantine VALUES(?,?,?,?,?,?,?)",(str(i),"iv",t,"","{}","{}",0))
+                q.execute("INSERT INTO quarantine VALUES(?,?,?,?,?,?,?)",(str(i),"opof",t,"","{}","{}",0))
             self.assertEqual(w.conflict_days(q,[date(2026,12,18),date(2026,12,21)]),
                              {"2026-12-18":1, "2026-12-21":2})
+
+    def test_retired_source_does_not_hide_active_conflict(self):
+        days = [date(2026,12,23), date(2026,12,24)]
+        t = int(w.datetime(2026,12,24,9,4,tzinfo=w.TAIPEI).timestamp()*1000)
+        with closing(w.open_queue()) as q:
+            for series in ("iv","TX1"):
+                q.execute("INSERT INTO quarantine VALUES(?,?,?,?,?,?,?)",
+                          ("one",series,t,"數值衝突","{}","{}",0))
+                self.assertEqual(w.conflict_days(q,days), {} if series=="iv" else {str(days[1]):1})
+            self.assertEqual(q.execute("SELECT count(*) FROM quarantine").fetchone()[0],2)
 
     def test_minor_grading_requires_archive_and_matching_cache(self):
         days = [date(2026,12,23), date(2026,12,24)]
@@ -292,35 +303,12 @@ class WorkerTest(unittest.TestCase):
                       ("two",k,t,"數值衝突",json.dumps(a),json.dumps(b),0))
             self.assertEqual(w.conflict_days(q,days,True),{key:2})
 
-    def test_iv_preview_requires_same_snapshot_and_core(self):
-        from tx_view import supplement
-        day = date(2026,7,27)
-        index = dict(items={str(day):dict(previous="2026-07-24",fingerprint="abc")},
-                     grades={str(day):dict(level="iv")})
-        rows = [dict(stamp=1,session="night",payload={"TX1":1})]
-        report = dict(ready=True,fingerprint="changed")
-        values = {1:dict(money=[1,2,3,4],flow=5,iv=6,atm=7)}
-        with patch.object(w.tx,"prepare",return_value=(report,{},values)) as prepare, \
-                patch.object(w.tx_core,"records",return_value={1:("night",{"TX1":2})}) as records:
-            supplement(day,rows,index)
-            records.assert_not_called()
-            report["fingerprint"] = "abc"
-            supplement(day,rows,index)
-            self.assertNotIn("money",rows[0])
-            prepare.side_effect = ValueError()
-            supplement(day,rows,index)
-            self.assertNotIn("flow",rows[0])
-            prepare.side_effect = None
-            records.return_value = {1:("night",{"TX1":1})}
-            supplement(day,rows,index)
-            self.assertEqual(set(rows[0]),{"stamp","session","payload","money","flow"})
-
     def test_quarantine_and_fill(self):
         t = 1700000040000
         payload = {n: [dict(time=t, open=2, high=3, low=1, close=1, volume=0)] for n in w.tx.NAMES}
-        first = {**payload, "iv": []}
+        first = {**payload, "opof": []}
         mixed = {**payload, "TX1": [dict(payload["TX1"][0], close=3)]}
-        mixed["iv"] = [dict(payload["iv"][0], open=None)]
+        mixed["opof"] = [dict(payload["opof"][0], low=None)]
         with closing(w.open_queue()) as q:
             self.assertEqual(w.ingest(q, first), "cached")
             self.assertEqual(w.ingest(q, mixed), "isolated")
@@ -330,7 +318,7 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(w.tx_intake.summary(q)["isolated_total"], 1)
             values = {n: row for n,rows in w.tx.cached(w.tx.ROOT) for row in rows}
             self.assertEqual(values["TX1"]["close"],1)
-            self.assertIsNone(values["iv"]["open"])
+            self.assertIsNone(values["opof"]["low"])
 
     def test_conflict_query(self):
         from tx_view import query_conflicts

@@ -8,15 +8,16 @@ function source(url,daily=false) {
       !(daily?["D","1D"]:["1"]).includes(p.get("resolution")) || p.has("intraday")) return;
   const s = p.get("symbol") || "";
   const key = s === "TX-1" ? "TX1" : s.startsWith("TX-1#") ? s.slice(5) : "";
-  if (series.has(key)) return key;
+  if (series.has(key) && key !== "iv") return key;
 }
 
 const localTime=t=>new Date(t+28800000).toISOString().slice(0,16).replace("T"," ");
 const columns=["open","high","low","close","volume"];
 const required=[columns,["low","high","open"],["close","volume"],["open","low","high"],
-                ["open","high","low","close"],["low"],["volume","open"]];
-const labels=["主圖","主散方向","攻擊力道","掛單能量","選擇權金流","訂單流","波動率及價平"];
-const keys=[...series];
+                ["open","high","low","close"],["low"]];
+const labels=["主圖","主散方向","攻擊力道","掛單能量","選擇權金流","訂單流"];
+// Keep legacy queued versions exportable, but never request IV for new batches.
+const keys=[...series].filter(k=>k!=="iv");
 let coreOnly=typeof localStorage==="undefined" || localStorage.getItem("tx-scope")!=="all";
 const activeKeys=()=>coreOnly?keys.slice(0,4):keys;
 function collect(target,text,key,warn,onConflict=()=>{},accept=()=>true){
@@ -77,11 +78,11 @@ function gaps(now=Date.now()){
     for(let i=0;i<limit;){
       const mask=masks[i],a=i++;
       while(i<limit&&masks[i]===mask)i++;
-      const full=coreOnly?15:127;
+      const full=(1<<activeKeys().length)-1;
       if((mask&full)===full)continue;
       const missing=labels.slice(0,activeKeys().length).filter((_,j)=>!(mask&(1<<j)));
       result.push(localTime(start+a*60000)+" ～ "+localTime(start+(i-1)*60000).slice(11)+
-        " 缺 "+(!mask?"全部":mask===1?(coreOnly?"三組附圖":"六組附圖"):missing.join("、"))+" ("+(i-a)+")");
+        " 缺 "+(!mask?"全部":mask===1?(coreOnly?"三組附圖":"五組附圖"):missing.join("、"))+" ("+(i-a)+")");
     }
   }
   return result;

@@ -128,7 +128,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <main>
 <aside>
 <div>
-<section><h2>七組回補進度</h2><span class="tag">1 分 K 優先</span></section>
+<section><h2>六組回補進度</h2><span class="tag">1 分 K 優先</span></section>
 <div id="stats"></div><p><small>依交易日由新往舊。天數僅計已登錄的交易日，不推估未查證的完成率。</small></p>
 <div id="daily"></div>
 </div>
@@ -158,7 +158,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 </details>
 </article>
 <article>
-<section class="flex"><h2>下載進度日曆</h2><select id="coverageScope" aria-label="驗收範圍"><option value="core">第一階段 · 主圖＋三個附圖</option><option value="all">完整七組</option></select><select id="downloadMonth" aria-label="選取月份"></select></section>
+<section class="flex"><h2>下載進度日曆</h2><select id="coverageScope" aria-label="驗收範圍"><option value="core">第一階段 · 主圖＋三個附圖</option><option value="all" selected>正式驗收 · 六組</option></select><select id="downloadMonth" aria-label="選取月份"></select></section>
 <p id="downloadStats"></p>
 <div id="downloadGrid"></div>
 <section class="flex"><label for="gapList">待補清單</label><select id="gapList"></select></section>
@@ -194,7 +194,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <details id="guideSteps"><summary>如何手動下載及入庫</summary>
 <ol style="padding-left:22px;line-height:1.8">
 <li>平常只要滑動圖表。想追蹤特定日期時，可按「開始追蹤」。</li>
-<li>Chrome 開啟期天經典看盤，先開 F12 → Invest TX，再選 TX-1 全日 1 分 K。緩慢向左平移到提示時段，每次等七組讀取完成。避免日期跳轉。</li>
+<li>Chrome 開啟期天經典看盤，先開 F12 → Invest TX，再選 TX-1 全日 1 分 K。緩慢向左平移到提示時段，每次等六組讀取完成。避免日期跳轉。</li>
 <li>Invest TX 自動分批存至 Windows「下載」。待送、讀取中都歸零且下載完成再關 F12。遇限流或異常先停止平移，查看面板紀錄。</li>
 <li>擴充功能下載完成後自動匯入。手動放檔請按「立即掃描並入庫」。此頁每分鐘更新。只看到「已存快取」仍需核對追蹤結果。原始 Null 不用補。</li>
 </ol></details>
@@ -290,7 +290,7 @@ const $=id=>document.getElementById(id), fmt=n=>n==null?'—':n.toLocaleString('
 const clock=t=>new Date(new Date(t).getTime()+28800000).toISOString().slice(0,16).replace('T',' ')
 const node=(tag,s,cls='')=>{let n=document.createElement(tag);n.textContent=s;n.className=cls;return n}
 function stat(id,k,v){let row=node('div','','stat');row.append(node('span',k),node('b',v));$(id).append(row)}
-const allGroups=[['主散方向','direction',3],['攻擊力道','attack',2],['掛單能量','orders',3],['選擇權金流','money',4],['選擇權訂單流','flow',1],['隱含波動率','iv',1],['價平時間價值','atm',1]]
+const allGroups=[['主散方向','direction',3],['攻擊力道','attack',2],['掛單能量','orders',3],['選擇權金流','money',4],['選擇權訂單流','flow',1]]
 let groups=allGroups
 // Keep each style in the same field order as tx_quality.
 const plots={
@@ -299,8 +299,6 @@ const plots={
  orders:[['bar','#287dea'],['bar','#15955b'],['line','#ed363e']],
  money:[['bar','#d83874'],['bar','#009eac'],['line','#ed363e'],['line','#167644']],
  flow:[['bar','#e88a16','#3186eb']],
- iv:[['step','#8856dd']],
- atm:[['area','#138987']]
 }
 const guide={
  direction:{
@@ -322,8 +320,6 @@ const guide={
   note:'粉紅柱與紅線看買權（Call），青綠柱與深綠線看賣權（Put）。柱是全市場總和，線是主力。正值表示淨買入，負值表示淨賣出。'
  },
  flow:{labels:['選擇權訂單流'],note:'只有一個數字。正值為橘柱，負值為藍柱。顏色依數值正負切換。'},
- iv:{labels:['隱含波動率（IV）'],note:'紫色階梯線顯示由選擇權價格反映的預期波動程度。數字越高代表預期波動越大，沒有指定漲跌方向。'},
- atm:{labels:['價平時間價值'],note:'青綠面積圖顯示價平選擇權權利金中，扣除內含價值後的時間價值。'}
 }
 function seriesColor(style,value){
  return value<0&&style[2]||style[1]
@@ -465,10 +461,10 @@ function downloadCalendar(w){
    b.onclick=()=>render(key);grid.append(b)
   }
   const r=items[d],saved=stored.get(d)
-  info.replaceChildren(node('b',d+' · '+labels[state(d)]+(d===target?' · 七組續傳位置':'')))
+  info.replaceChildren(node('b',d+' · '+labels[state(d)]+(d===target?' · 六組續傳位置':'')))
   const grade=w.inventory?.grades?.[d]
   if(grade?.level==='minor')info.append(node('div',fmt(grade.count)+' 列微差 · 採用原值，後續版本已封存'))
-  else if(conflicts[d])info.append(node('div',(saved?'已入庫，':'')+fmt(conflicts[d])+' 列已隔離 · '+(grade?.level==='iv'?'波動率與價平時間價值待核對':'原值保留，回測前請核對'),'warn'))
+  else if(conflicts[d])info.append(node('div',(saved?'已入庫，':'')+fmt(conflicts[d])+' 列已隔離 · 原值保留，回測前請核對','warn'))
   if(conflicts[d]||grade){
    const button=node('button','查看當日衝突')
    button.onclick=()=>{
@@ -496,8 +492,8 @@ function downloadCalendar(w){
    open.onclick=()=>openChart(d)
    info.append(open)
   }else if(r?.gaps){
-   if(!core)info.append(node('div','七組齊全 · 夜盤 '+r.night+'/840 · 日盤 '+r.day+'/300'))
-   const names={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opmf_acc:'選擇權金流',opof:'訂單流',iv:'隱含波動率及價平時間價值'}
+   if(!core)info.append(node('div','六組齊全 · 夜盤 '+r.night+'/840 · 日盤 '+r.day+'/300'))
+   const names={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opmf_acc:'選擇權金流',opof:'訂單流'}
    const groups=new Map()
    for(const [key,g] of Object.entries(r.gaps))if(g.count&&(!core||coreKeys.includes(key))){
     const text='缺 '+g.count+' 分鐘 · '+g.ranges.map(([a,b])=>clock(a)+' ～ '+clock(b)).join('、')
@@ -541,9 +537,9 @@ function showWorker(w){
  $('conflicts').hidden=!batch.isolated_total
  if(batch.files){
   box.append(node('small',when(batch.session)+' ～ '+when(batch.latest)+' · 間隔 30 分鐘另計 · '+batch.files+' 份'),
-   node('p','補齊 '+fmt(batch.filled)+' 分鐘 · 全新齊備 '+fmt(batch.fresh)+' 分鐘 · 七組入庫讀回 '+batch.verified+' 天'),
+   node('p','補齊 '+fmt(batch.filled)+' 分鐘 · 全新齊備 '+fmt(batch.fresh)+' 分鐘 · 六組入庫讀回 '+batch.verified+' 天'),
    node('div','新增 '+fmt(batch.added)+' 來源列 · 略過重複 '+fmt(batch.duplicates)+' 列 · 隔離 '+fmt(batch.conflicts)+' 列'),
-   node('small','補齊指從部分來源湊齊七組。全新齊備含原本整分鐘缺漏及未收盤日。入庫讀回只確認與快取一致，隔離日期仍須核對。'))
+   node('small','補齊指從部分來源湊齊六組。全新齊備含原本整分鐘缺漏及未收盤日。入庫讀回只確認與快取一致，隔離日期仍須核對。'))
   box.append(node('div','本機封存已讀回 '+fmt(w.archive_progress?.rows||0)+' / '+fmt(batch.isolated_total)+
    ' 列 · '+fmt(w.archive_progress?.files||0)+' 份 JSON'+(w.archive_error?' · 封存失敗，保留隔離紀錄待重試':''),w.archive_error?'warn':''))
   $('conflictCount').textContent='累計隔離 '+fmt(batch.isolated_total)+' 列 · 最近 12 筆'
@@ -564,19 +560,19 @@ function showWorker(w){
  $('monthSummary').textContent=month?.expected?month.name+' 已驗證 '+month.days.filter(d=>covered.has(d)).length+
    ' / '+month.expected+' 個交易日（依本機日曆）':''
  const stale=w.target!==target
- $('workerStatus').textContent=stale?'等待同步':w.status==='blocked'&&w.reason?.startsWith('續傳日有隔離列')?'七組待核對 · 四組可續收':label(w.status)
+ $('workerStatus').textContent=stale?'等待同步':w.status==='blocked'&&w.reason?.startsWith('續傳日有隔離列')?'六組待核對 · 四組可續收':label(w.status)
  const summary=$('workerSummary'),log=$('workerLog')
  summary.replaceChildren();log.replaceChildren()
  const live=w.unclosed
  summary.append(node('small','日曆已收盤至 '+(w.closed_through||'待同步')+'　歷史續傳 '+target+
-   (live?'　'+live.date+' 未收盤 · '+(live.review?'待核對':'七組已快取 '+live.minutes+' 分鐘'):'')),node('br',''))
+   (live?'　'+live.date+' 未收盤 · '+(live.review?'待核對':'六組已快取 '+live.minutes+' 分鐘'):'')),node('br',''))
  summary.append(node('small','最近提交 '+when(w.last_ok)+'　接收匯出檔 '+when(w.received)+'　工作檢查 '+when(w.heartbeat)))
  const p=stale?null:w.preview
  $('guide').disabled=!tracked&&(!target||!p||w.status!=='need_capture')
  $('guideStatus').textContent=(tracked?'追蹤中 · ':'')+manualStatus(tracked||target,target,p,covered,w.status)
  const messages=[]
  if(p){
-  messages.push(target+'　七來源齊全 '+(p.day+p.night)+' / 1,140 分鐘')
+  messages.push(target+'　六來源齊全 '+(p.day+p.night)+' / 1,140 分鐘')
   for(const [k,g] of Object.entries(p.gaps)){
    const times=g.ranges.slice(0,3).map(([a,b])=>clock(a)+'～'+clock(b)).join('、')
    log.append(node('div',k+'　'+(1140-g.count)+' / 1,140　'+times))
@@ -622,7 +618,7 @@ async function offline(commit){
   const r=await response.json()
   if(!response.ok)throw Error(r.detail||'請確認本機服務')
   const state=r.committed?'已入庫':r.ready?'可入庫':'未齊全，保留進度'
-  $('result').textContent=[day,state,'七來源齊全　夜盤 '+r.night+'/840　日盤 '+r.day+'/300',
+  $('result').textContent=[day,state,'六來源齊全　夜盤 '+r.night+'/840　日盤 '+r.day+'/300',
    ...Object.entries(kinds).map(([k,label])=>label+' '+r.audit[k].minutes+' 分鐘')].join('　')
   if(r.committed){$('batch').value='';await refresh()}
   else if(day===target){preview=r;$('commit').disabled=!r.ready}
@@ -632,7 +628,7 @@ async function offline(commit){
 $('preview').onclick=()=>offline(false)
 $('commit').onclick=()=>offline(true)
 let dailyData=[],dailySeq=0
-const sourceNames={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opmf_acc:'選擇權金流',opof:'訂單流',iv:'波動率及價平'}
+const sourceNames={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opmf_acc:'選擇權金流',opof:'訂單流'}
 function dailyRender(){
  const table=$('dailyTable'),filter=$('dailyFilter').value
  table.replaceChildren()
@@ -643,7 +639,7 @@ function dailyRender(){
  const days=dailyData.filter(r=>r.scheduled)
  const rate=n=>days.length?((100*n/days.length).toFixed(1)+'% ('+n+'/'+days.length+')'):'—'
  $('dailyCoverage').textContent=['核心完整率 '+rate(days.filter(r=>r.state==='ok').length),
-  ...['opmf_acc','opof','iv'].map(k=>sourceNames[k]+'覆蓋 '+rate(days.filter(r=>r.covered.includes(k)).length))].join(' · ')
+  ...['opmf_acc','opof'].map(k=>sourceNames[k]+'覆蓋 '+rate(days.filter(r=>r.covered.includes(k)).length))].join(' · ')
  for(const r of dailyData){
   if(filter&&filter!==r.state)continue
   const tr=table.insertRow()
@@ -712,7 +708,7 @@ async function refresh(){
  $('calendarSync').textContent=cal?'交易日曆檢查 '+clock(cal[0])+
    (cal[2]?' · '+cal[2]:'')+(cal[1].length?' · 待核對 '+cal[1].join('、'):'')+
    (cal[3]?.length?' · 最近排除休市日 '+cal[3].join('、'):''):'交易日曆尚無同步紀錄或暫時無法讀取'
- $('target').textContent='七組待補 '+target
+ $('target').textContent='六組待補 '+target
  qualitySummary()
  $('stats').replaceChildren(node('b',fmt(dates.length),'big'),node('span','個交易日'))
  stat('stats','已入庫分鐘',fmt(m.rows_n));stat('stats','最新',m.newest||'—');stat('stats','最早',m.oldest||'—')
@@ -773,20 +769,18 @@ async function loadDay(){
  const data=await api('./minute?day='+day+(core?'&core=true':''))
  if(id!==seq)return
  all=data
- const six=core&&all.length>0&&all.every(r=>'money' in r&&'flow' in r)
- groups=core?allGroups.slice(0,six?5:3):allGroups
+ groups=core?allGroups.slice(0,3):allGroups
  const ix=$('day').selectedIndex
  $('newer').disabled=ix<=0;$('older').disabled=ix===dates.length-1
  const count=s=>all.filter(r=>r.session===s).length
  $('counts').textContent='1 分 K　夜盤 '+count('night')+'　日盤 '+count('day')+'　合計 '+fmt(all.length)+' 筆'
  const warnings=[]
- if(six)$('dayAudit').textContent='四組已入庫，選擇權金流與訂單流取自核對過的快取。'
- else if(core)$('dayAudit').textContent='第一階段四組已讀回。其他附圖尚未納入，原始 Null 保留。'
+ if(core)$('dayAudit').textContent='第一階段四組已讀回。其他附圖尚未納入，原始 Null 保留。'
  else dayAudit(dates[ix].audit)
  const audit=$('dayAudit'),alert=$('auditAlert')
  const grade=dates[ix].grade
  if(grade==='minor')audit.append(node('div','微差採用原值，後續版本已封存。'))
- else if(grade)audit.append(node('div',grade==='iv'?'波動率與價平時間價值有版本差異，待核對。':'多版本差異待核對，請先查看下載進度。','warn'))
+ else if(grade)audit.append(node('div','多版本差異待核對，請先查看下載進度。','warn'))
  const issues=audit.querySelectorAll('.warn')
  const pending=!core&&!dates[ix].audit
  alert.hidden=!issues.length&&!pending

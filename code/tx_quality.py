@@ -31,6 +31,10 @@ def expected_minutes(windows):
     return result
 
 
+# Retain the original schema for daily history and archived conflict queries.
+MINUTE_FIELDS = {k:v for k,v in FIELDS.items() if k not in ("iv", "atm")}
+
+
 def summarize(expected, bars, sources, indicators):
     issues = defaultdict(lambda: defaultdict(set))
     for t in expected - bars:
@@ -38,8 +42,8 @@ def summarize(expected, bars, sources, indicators):
     for t in bars - expected:
         issues["check"]["時段外"].add(t)
     for t in expected & bars:
-        for series, (label, column, keys) in FIELDS.items():
-            raw = sources.get((t, "iv" if series == "atm" else series))
+        for series, (label, column, keys) in MINUTE_FIELDS.items():
+            raw = sources.get((t, series))
             keys = keys.split()
             if not raw or any(k not in raw for k in keys):
                 issues["source"][label].add(t)
