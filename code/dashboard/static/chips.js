@@ -4,24 +4,85 @@ const colors = ["#007970","#a35409","#3454be","#ad375f","#655490"];
 const fmt = val => val == null ? "—" : val.toLocaleString("zh-TW",{maximumFractionDigits:2});
 let data, left, size, panels=[], sequence=0;
 
-async function refresh(){
+let average="20";
+const hiddenPlots=new Set();
+$("toolTabs").onclick=e=>{
+  const target=e.target.closest("button");
+  if(!target)return;
+  for(const button of $("toolTabs").querySelectorAll("button")){
+    const panel=$(button.getAttribute("aria-controls"));
+    panel.hidden=button!==target||!panel.hidden;
+    button.setAttribute("aria-expanded",String(!panel.hidden));
+  }
+};
+function setAverage(value){
+  average=value;
+  for(const button of $("avg").children){
+    button.classList.toggle("active",button.value===value);
+    button.setAttribute("aria-pressed",String(button.value===value));
+  }
+}
+$("avg").onclick=e=>{
+  if(e.target.value&&e.target.value!==average){
+    setAverage(e.target.value);
+    refresh(true);
+  }
+};
+function addPlotToggle(box,title,id){
+  const key=id+":"+title, button=document.createElement("button");
+  button.textContent=title;
+  function sync(){
+    box.hidden=hiddenPlots.has(key);
+    button.classList.toggle("active",!box.hidden);
+    button.setAttribute("aria-pressed",String(!box.hidden));
+    button.title=(box.hidden?"顯示":"隱藏")+title;
+  }
+  button.onclick=()=>{
+    if(box.hidden)hiddenPlots.delete(key);
+    else hiddenPlots.add(key);
+    sync();
+    show(left+size-1);
+  };
+  sync();
+  $("panes").append(button);
+}
+function enableRange(enabled){
+  for(const el of ["start","end","latest","minus","plus","all","range"])$(el).disabled=!enabled;
+  if(!enabled){
+    $("start").value=$("end").value="";
+    $("all").classList.remove("active");
+  }
+}
+async function refresh(keep=false){
   const seq=++sequence, id=Number($("report").value);
-  $("info").textContent="讀取本機資料中…";
+  if(!keep)size=0;
+  $("averageTools").hidden=id>=6;
+  $("barCount").textContent="讀取本機資料中…";
+  $("info").textContent=$("alert").textContent="";
+  $("panes").replaceChildren();
+  enableRange(false);
   $("charts").replaceChildren();
   $("palette").replaceChildren();
   $("legend").textContent="";
   data=null;
   try{
-    const res=await fetch("/tx-chips/reports/data?report="+id+"&window="+$("avg").value);
+    const res=await fetch("/tx-chips/reports/data?report="+id+"&window="+average);
     if(!res.ok)throw Error();
     const d=await res.json();
     if(seq!==sequence)return;
     data=d;
     if(!$("report").length)d.names.forEach((n,i)=>$("report").add(new Option(n,i)));
-    $("avg").disabled=id>=6;
+    $("barCount").textContent="";
+    const issues=[];
+    if(d.conflicts)issues.push("來源衝突 "+d.conflicts+" 筆，已留白");
+    const conflicts=d.colors.filter(c=>c==="conflict").length;
+    if(conflicts)issues.push("色碼衝突 "+conflicts+" 根");
+    if(d.pending)issues.push("待配對 "+d.pending+" 組");
+    $("alert").textContent=issues.join("　");
     $("info").textContent=(id===9?"60 分 K":"日 K")+" · "+d.dates.length+" 個時間標籤 · "+
       d.conflicts+" 筆同週期來源衝突已留白　"+d.note;
     if(!d.dates.length){$("legend").textContent="尚無資料，請先匯出並匯入。";return}
+    enableRange(true);
     panels=[];
     let col=5;
     for(const [title,keys] of [["台指期",[]],...Object.entries(d.plots)]){
@@ -42,13 +103,19 @@ async function refresh(){
         return {el,key,index:col++};
       });
       panels.push({canvas,labels});
+      addPlotToggle(box,title,id);
       canvas.onpointermove=e=>{
         const x=e.clientX-canvas.getBoundingClientRect().left;
         show(left+Math.min(size-1,Math.max(0,Math.floor(x*size/Math.max(1,canvas.clientWidth-92)))));
       };
     }
-    range(d.dates.length-100,100);
-  }catch{if(seq===sequence)$("info").textContent="無法讀取日報，請檢查本機資料庫。"}
+    if(keep&&size)range(left,size);
+    else range(d.dates.length-100,100);
+  }catch{
+    if(seq!==sequence)return;
+    $("barCount").textContent="";
+    $("alert").textContent="無法讀取日報，請檢查本機資料庫。";
+  }
 }
 const validColor=s=>/^[a-f0-9]{6}$/.test(s);
 function palette(){
@@ -76,6 +143,11 @@ function range(start,count){
   left=Math.max(0,Math.min(start,data.dates.length-size));
   $("range").max=data.dates.length-size;
   $("range").value=left;
+  $("range").disabled=$("minus").disabled=size===data.dates.length;
+  $("plus").disabled=size===1;
+  $("latest").disabled=left+size===data.dates.length;
+  $("all").classList.toggle("active",size===data.dates.length);
+  $("barCount").textContent=(+$("report").value===9?"60 分 K":"日 K")+" · "+fmt(size)+" 根";
   $("start").value=data.dates[left].slice(0,10);
   $("end").value=data.dates[left+size-1].slice(0,10);
   palette();
@@ -83,12 +155,15 @@ function range(start,count){
 }
 function show(pos){
   const current=data.values[pos], rows=data.values.slice(left,left+size);
-  $("legend").textContent=data.dates[pos]+"　"+["開","高","低","收","量"].map((s,i)=>s+" "+fmt(current[i])).join("　");
+  const date=document.createElement("b");
+  date.textContent=data.dates[pos];
+  $("legend").replaceChildren(date,"　"+["開","高","低","收","量"].map((s,i)=>s+" "+fmt(current[i])).join("　"));
   if($("paint").value==="site"){
     const color=data.colors[pos];
-    $("legend").textContent+="　"+(validColor(color)?"#"+color.toUpperCase():color==="conflict"?"色碼衝突":"尚無核對色碼");
+    $("legend").append("　"+(validColor(color)?"#"+color.toUpperCase():color==="conflict"?"色碼衝突":"尚無核對色碼"));
   }
   for(const {canvas,labels} of panels){
+    if(canvas.parentElement.hidden)continue;
     labels.forEach(({key,index,el})=>el.textContent=key+" "+fmt(current[index]));
     const w=canvas.clientWidth,h=labels.length?128:212,ratio=window.devicePixelRatio||1;
     canvas.style.height=h+"px";
@@ -165,6 +240,9 @@ $("sync").onclick=async()=>{
   }catch{$("status").textContent="匯入失敗，原檔保留。"}
   finally{$("sync").disabled=false}
 };
-$("report").onchange=$("avg").onchange=refresh;
+$("report").onchange=()=>refresh();
+$("refresh").onclick=()=>refresh(true);
+$("latest").onclick=()=>range(data.dates.length-size,size);
+setAverage(average);
 window.onresize=()=>range(left,size);
 refresh();

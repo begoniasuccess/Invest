@@ -4,26 +4,115 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>籌碼日報 · Invest Dashboard</title>
 <style>
-*{box-sizing:border-box}body{background:#f2f5f8;color:#183248;font:14px system-ui;margin:0}
-main{max-width:1460px;margin:auto;padding:0 3vw 3rem}header,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-strong{color:#007967}h1{font-size:22px;margin:18px auto 18px 0}button,input,select{font:inherit;padding:7px;border:1px solid #c7d5df;border-radius:6px;color:inherit;background:white}
-button,select{cursor:pointer}button:hover,#sync{color:white;background:#007967}button:disabled{opacity:.6}
-#status{color:#91510b}#legend{position:sticky;top:0;background:#173549;color:white;padding:10px;z-index:1;border-radius:7px}
-article{background:white;margin:8px 0;padding:10px 12px;border-radius:8px}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f8;color:#192f42;font:14px/1.5 system-ui,"Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:97%;max-width:1650px;margin:12px auto 32px;background:white;border:1px solid #dce5ed;border-radius:12px;padding:0 14px 12px}
+button,select,input{font:inherit;font-size:13px;min-height:32px;cursor:pointer;color:inherit;background:white;border:1px solid #d0dce3;border-radius:6px;padding:5px 9px}
+button:hover,select:hover{border-color:#078377}
+:focus-visible{outline:2px solid #13998c;outline-offset:2px}
+button:disabled,input:disabled{opacity:.45;cursor:default}
+small,#barCount{color:#52697c;font-size:12px}
+.toolbar,.toolset,.segments,#toolTabs{display:flex;align-items:center;flex-wrap:wrap}
+.toolbar{gap:10px 20px;padding:10px 0;border-bottom:1px solid #e6edf2}
+.toolset{gap:6px}
+.toolset>label,.caption{color:#52697c;font-size:13px}
+.instrument{font-size:17px;letter-spacing:.4px;border-left:4px solid #078377;padding-left:9px}
+.push{margin-left:auto}
+.segments{gap:2px;border-radius:8px;background:#eff4f7;padding:3px}
+.segments button{background:transparent;border:0;color:#40596b;min-height:28px;padding:4px 12px;font-weight:600}
+.segments button:hover{background:#dce8ec}
+.segments button.active{background:#096e65;color:white;box-shadow:0 1px 3px #15354724}
+#toolTabs{gap:6px;padding:7px 0}
+#toolTabs button{display:inline-flex;align-items:center;gap:6px;border-color:transparent;padding:4px 8px;color:#40596b}
+#toolTabs button:hover,#toolTabs button[aria-expanded=true]{background:#e6f5f1;color:#07685d}
+#toolTabs button:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 3px 0 2px}
+#toolTabs button[aria-expanded=true]:after{transform:rotate(225deg);margin-top:3px}
+#toolTabs svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+#report{font-weight:600;max-width:100%}
+#latest,#refresh{color:#086d63}
+#range{flex:1;min-width:100px;padding:0;accent-color:#126c67}
+[hidden]{display:none!important}
+#tools{font-size:13px}
+.toolPanel{background:#f7fafc;border:1px solid #e1eaf0;padding:10px 12px;border-radius:8px;margin-bottom:8px}
+.toolPanel .toolset+.toolset{margin-top:8px}
+#panes button.active,#sync{background:#096e65;color:white;border-color:#096e65}
+#palette:not(:empty){margin-top:6px}
+#status:not(:empty),#alert:not(:empty){background:#fff4df;color:#904811;padding:5px 8px;margin:0;border-radius:6px;font-size:12px}
+#status:not(:empty){margin-bottom:6px}
+#legend{position:sticky;top:0;background:#eef5f7;color:#183248;padding:6px 10px;z-index:1;border-radius:6px;min-height:34px;font-size:13px;line-height:1.7}
+#legend b{color:#126c67}
+article{padding:9px 6px;border-bottom:1px solid #dce5ed}
+article span{display:inline-block;margin-left:12px}
 canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
-small{color:#516a80}span{margin-left:12px;white-space:nowrap}#range{flex:1;min-width:100px;accent-color:#007967}
+@media(max-width:900px){
+ main{padding-inline:9px}
+ .toolbar{gap:7px 12px}
+ .segments button{padding-inline:9px}
+ .instrument{font-size:15px}
+}
+@media(max-width:760px){
+ #pick{order:1;width:100%}
+}
+@media(max-width:620px){
+ main{margin:6px auto}
+ .toolbar{padding:7px 0;gap:6px}
+ .instrument,#toolTabs svg{display:none}
+ #report{max-width:calc(100% - 90px)}
+ #pick input{flex:1;min-width:0;width:100px;padding-inline:3px}
+ #range{flex-basis:100%;min-height:18px}
+ #toolTabs{gap:2px}
+ #toolTabs button{padding-inline:4px;gap:4px}
+ .segments button{padding-inline:7px}
+}
 </style>
 <main>
-<header><h1>台指期 · 日盤</h1><select id="report" aria-label="報表"></select>
-<select id="paint" aria-label="K 棒顏色"><option value="site">期天原始色階</option><option value="classic">傳統紅綠</option></select>
-<select id="avg" aria-label="均線"><option value="5">5 日均線</option><option value="20" selected>20 日均線</option><option value="60">60 日均線</option></select>
-<button id="sync">匯入本機下載檔</button></header>
-<section><input type="date" id="start" aria-label="起日">至<input type="date" id="end" aria-label="迄日">
-<button id="minus">縮小</button><button id="plus">放大</button><button id="all">全部</button>
-<input type="range" id="range" min="0" aria-label="平移"></section>
-<p id="status" role="status"></p><p id="info"></p><div id="legend"></div>
-<section id="palette" style="padding:10px 0 4px;gap:8px"></section><div id="charts"></div>
-<small>僅讀取本機 PostgreSQL。拖曳滑桿平移，移動游標同步查值。空白代表缺資料、衝突或樣本不足。日期為行情標籤，非發布時間。</small>
+<div class="toolbar">
+ <b class="instrument">TX-1</b>
+ <select id="report" aria-label="籌碼日報"></select>
+ <div class="toolset" id="pick">
+  <input type="date" id="start" aria-label="起日"><span class="caption">至</span><input type="date" id="end" aria-label="迄日">
+  <button id="latest" title="移至最新一根">最新</button>
+ </div>
+ <button class="push" id="refresh">更新檢視</button>
+</div>
+<div class="toolbar">
+ <div class="toolset" id="averageTools">
+  <span class="caption">均線</span>
+  <div id="avg" class="segments" role="group" aria-label="均線週期">
+   <button value="5">5 日</button><button value="20" class="active">20 日</button><button value="60">60 日</button>
+  </div>
+ </div>
+ <div class="toolset">
+  <span class="caption">範圍</span>
+  <div class="segments"><button id="minus">縮小</button><button id="plus">放大</button><button id="all">全部</button></div>
+ </div>
+ <input type="range" id="range" min="0" aria-label="平移">
+</div>
+<div id="tools">
+ <div id="toolTabs">
+  <button aria-controls="displayPanel" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 9h16M2 13h16"/></svg>圖表顯示</button>
+  <button aria-controls="auditPanel" aria-expanded="false" id="auditButton"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m6 10 3 3 5-6"/></svg>資料檢查</button>
+  <button aria-controls="importPanel" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v5h14v-5"/></svg>本機匯入</button>
+  <span id="alert" role="status"></span>
+  <span id="barCount" class="push"></span>
+ </div>
+ <div class="toolPanel" id="displayPanel" hidden>
+  <div class="toolset"><label for="paint">K 棒顏色</label><select id="paint"><option value="site">期天原始色階</option><option value="classic">傳統紅綠</option></select></div>
+  <div class="toolset" id="panes"></div>
+ </div>
+ <div class="toolPanel" id="auditPanel" hidden>
+  <div id="info"></div><div class="toolset" id="palette"></div>
+  <small>空白代表缺資料、衝突或樣本不足。日期為行情標籤，非發布時間。</small>
+ </div>
+ <div class="toolPanel" id="importPanel" hidden>
+  <div class="toolset"><button id="sync">匯入本機下載檔</button><small>按下後才會核對下載檔並匯入本機資料庫。</small></div>
+ </div>
+</div>
+<div id="status" role="status"></div>
+<div id="legend"></div>
+<div id="charts"></div>
+<small>拖曳滑桿平移，移動游標同步查值。空心 K 棒表示色碼未核對或有衝突。</small>
 </main>
-<script src="/static/chips.js"></script>
+<script src="/static/chips.js?v=20261228-tools"></script>
 </html>
