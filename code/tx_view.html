@@ -257,11 +257,13 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
   <div class="flex" id="bands"><b>主散總和（棒末）</b></div>
   <div class="flex">
    <b>日盤 3 分 K</b>
-   <label><input type="checkbox" id="setupA"><b style="color:#005e74">●</b> 順向攻擊</label>
-   <label><input type="checkbox" id="setupB"><b style="color:#964400">◆</b> 逆向拉回、掛單變化順向</label>
+   <label><input type="checkbox" id="setupA"><b style="color:#c43243">●</b> 多方攻擊占優</label>
+   <label><input type="checkbox" id="setupAN"><b style="color:#007862">●</b> 空方攻擊占優</label>
+   <label><input type="checkbox" id="setupB"><b style="color:#c43243">◆</b> 市場掛單增加</label>
+   <label><input type="checkbox" id="setupBN"><b style="color:#007862">◆</b> 市場掛單減少</label>
    <small id="setupStatus"></small>
   </div>
-  <details><summary>研究條件說明</summary><small>兩種圖記均要求主散絕對值大於 2,000 且不超過 4,000，主力同向。攻擊取三分鐘紅減綠加總，拉回與掛單變化均比較前一棒。只標示研究條件，未檢查後續突破或進場時段。</small></details>
+  <details><summary>3 分 K 標記說明</summary><small>圓點看三分鐘的多方攻擊合計減空方攻擊合計。菱形看棒末市場掛單與日盤前一根連續 3 分 K 的差。紅色為正、綠色為負，差值為零或資料不足時略過該項。兩者獨立判定，不限主散方向、大戶方向或價格漲跌。同棒重疊時，圓點靠近 K 棒，菱形排在上方。</small></details>
   <div class="flex" id="divergences"><b>金流背離 · 5 分 K</b><small id="divStatus"></small></div>
   <details><summary>背離判定與研究篩選</summary>
    <div class="flex"><label><input type="checkbox" id="studyOnly">只看上次研究取樣的事件</label></div>
@@ -314,7 +316,7 @@ const guide={
  orders:{
   labels:['大戶掛單','散戶成交','市場掛單'],
   source:'期天 TX-1「掛單能量」樣式。灰色 0 是基準線。',
-  note:'藍柱是大戶掛單，綠柱是散戶已成交的量，紅線是市場掛單。菱形標記比較本棒與前一棒的市場掛單，主散總和為正時看增加，為負時看減少。'
+  note:'藍柱是大戶掛單，綠柱是散戶已成交的量，紅線是市場掛單。日盤 3 分 K 的菱形只看市場掛單比前一棒增加或減少。'
  },
  money:{
   labels:['Call-總和','Put-總和','Call-主力','Put-主力'],
@@ -847,18 +849,21 @@ function bandIndex(z){
  return (Math.abs(z)>4000?2:0)+(z<0?1:0)
 }
 function setup(r,prev,minutes){
- const z=r.direction?.[2],sign=Math.sign(z)
- if(r.session!=='day'||![0,1].includes(bandIndex(z))||!(sign*r.direction[1]>0))return
+ const signals=[]
+ if(r.session!=='day'||r.end!==r.stamp+120000)return signals
  let attack=0
  for(let i=0;i<3;i++){
    const pair=minutes.get(r.stamp+i*60000)?.attack
-   if(!Number.isFinite(pair?.[0])||!Number.isFinite(pair?.[1]))return
+   if(!Number.isFinite(pair?.[0])||!Number.isFinite(pair?.[1])){attack=null;break}
    attack+=pair[0]-pair[1]
  }
- if(sign*attack>0)return 'A'
- if(sign*attack<0&&prev?.session==='day'&&prev.end+60000===r.stamp&&
-    sign*(r.c-prev.c)<0&&Number.isFinite(r.orders?.[2])&&Number.isFinite(prev.orders?.[2])&&
-    sign*(r.orders[2]-prev.orders[2])>0)return 'B'
+ if(attack)signals.push(attack>0?'A':'AN')
+ if(prev?.session==='day'&&prev.end+60000===r.stamp&&prev.end===prev.stamp+120000&&
+    Number.isFinite(r.orders?.[2])&&Number.isFinite(prev.orders?.[2])){
+   const delta=r.orders[2]-prev.orders[2]
+   if(delta)signals.push(delta>0?'B':'BN')
+ }
+ return signals
 }
 const divTypes=[
  ['▲','市場空、主力多','#883ac4'],['▼','市場多、主力空','#df6500'],
@@ -910,11 +915,13 @@ let moneySpace=0
 const baseHeight=k=>heights.get(k)??(k==='price'?182:58)
 const paneHeight=k=>baseHeight(k)+(k==='money'?moneySpace:0)
 const clampHeight=(k,h)=>Math.max(k==='price'?110:58,Math.min(800,Math.round(h)))
-const markInputs=()=>[...$('controls').querySelectorAll('input')]
+// Keep the original positional settings for background bands and divergences.
+const markInputs=()=>[...$('controls').querySelectorAll('input')].filter(c=>!['setupAN','setupBN'].includes(c.id))
 function saveLayout(){
  try{
    localStorage.setItem(layoutKey,JSON.stringify({
      hidden:[...hiddenPanes],heights:Object.fromEntries(heights),session,span:$('span').value,
+     negative:{A:$('setupAN')?.checked,B:$('setupBN')?.checked},
      marks:markInputs().map(c=>c.checked),panel:!$('markPanel').hidden
    }))
  }catch{}
@@ -934,6 +941,10 @@ function restoreLayout(){
  markInputs().forEach((c,i)=>{
    if(typeof saved.marks?.[i]==='boolean')c.checked=saved.marks[i]
  })
+ for(const key of ['A','B']){
+   const input=$('setup'+key+'N')
+   if(input)input.checked=saved.negative?.[key]??$('setup'+key).checked
+ }
  if(saved.panel===true)showTool('markPanel')
 }
 function paneControls(){
@@ -1071,16 +1082,16 @@ function zoom(scale,index=selected){
 const canvas=$('chart'),ctx=canvas.getContext('2d')
 let left,step
 function setupApplies(kind,key){
- return (kind==='A'||kind==='B')&&
-   (key==='direction'||key==='attack'||(kind==='B'&&key==='orders'))
+ return (kind?.[0]==='A'&&key==='attack')||(kind?.[0]==='B'&&key==='orders')
 }
 function drawSetup(ctx,kind,x,high,bodyWidth){
  const radius=Math.min(bodyWidth/2,4)
- const halfHeight=kind==='A'?radius:radius*1.3
+ const circle=kind[0]==='A'
+ const halfHeight=circle?radius:radius*1.3
  const y=high-3-halfHeight
- ctx.fillStyle=kind==='A'?'#005e74':'#964400'
+ ctx.fillStyle=kind.endsWith('N')?'#007862':'#c43243'
  ctx.beginPath()
- if(kind==='A')ctx.arc(x,y,radius,0,Math.PI*2)
+ if(circle)ctx.arc(x,y,radius,0,Math.PI*2)
  else{
    ctx.moveTo(x,y-halfHeight)
    ctx.lineTo(x+radius,y)
@@ -1121,7 +1132,7 @@ function draw(){
  const bottom=visible.reduce((sum,[,k])=>sum+paneHeight(k),price)
  const w=canvas.clientWidth,h=bottom?bottom+24:60,dpr=window.devicePixelRatio||1
  const research=period===3&&session!=='night'
- $('setupA').disabled=$('setupB').disabled=!research
+ for(const id of ['setupA','setupAN','setupB','setupBN'])$(id).disabled=!research
  $('setupStatus').textContent=research?'':'請切換至全日或日盤 3 分 K'
  $('bands').firstChild.textContent=bandChecks.every(c=>c.checked)?'關閉底色':'開啟底色'
  canvas.style.height=h+"px";canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
@@ -1134,7 +1145,7 @@ function draw(){
  if(!view.length){ctx.fillText('此時段沒有資料',15,40);return}
  left=w<580?5:12;step=(w-left-65)/view.length
  const x=i=>left+(i+.5)*step,cur=view[selected],bodyWidth=Math.max(1,step*.72)
- const marks=view.map(r=>research&&r.setup&&$('setup'+r.setup).checked?r.setup:null)
+ const marks=view.map(r=>research?r.setup.filter(kind=>$('setup'+kind).checked):[])
  // 主散方向是第一張附圖，緊接主圖；隱藏主圖時由畫布頂端開始。
  const bandHeight=price+(visible[0]?.[1]==='direction'?paneHeight('direction'):0)
  const line=(a,b,c,d,color)=>{ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke()}
@@ -1156,7 +1167,7 @@ function draw(){
  if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,bottom,'#718798');ctx.setLineDash([])}
  })
  if(price){
- const headroom=Math.max(18,moneySpace+3)
+ const headroom=Math.max(research?25:18,moneySpace+3)
  const y=scale(view.flatMap(r=>[r.l,r.h]),headroom,price-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
  view.forEach((r,i)=>{
  let color=r.c>=r.o?'#ce4b42':'#00836d',width=bodyWidth
@@ -1164,7 +1175,7 @@ function draw(){
  ctx.fillStyle=color;ctx.fillRect(x(i)-width/2,y(Math.max(r.o,r.c)),width,Math.max(1,Math.abs(y(r.o)-y(r.c))))
  ctx.fillStyle=color+'77';ctx.fillRect(x(i)-width/2,price-5,width,-25*r.volume/vol)
  if(events[i].length)drawDivergences(ctx,events[i],x(i),y(r.h),radius)
- if(marks[i])drawSetup(ctx,marks[i],x(i),y(r.h),width)
+ marks[i].forEach((kind,j)=>drawSetup(ctx,kind,x(i),y(r.h)-j*(Math.min(width,8)+2),width))
  })
  }
  let offset=price
@@ -1184,12 +1195,12 @@ function draw(){
  if(!nums.length)return
  const count=styles.filter(([type])=>type==='bar').length
  const base=top+rowHeight-6
- const marked=marks.some(kind=>setupApplies(kind,k))
- const plotTop=top+(marked?32:22)+(k==='money'?moneySpace:0)
+ const marked=marks.some(list=>list.some(kind=>setupApplies(kind,k)))
+ const plotTop=top+(marked?36:22)+(k==='money'?moneySpace:0)
  if(k==='money'&&moneySpace)events.forEach((types,i)=>drawDivergences(ctx,types,x(i),plotTop,radius))
- if(marked)marks.forEach((kind,i)=>{
+ if(marked)marks.forEach((list,i)=>list.forEach(kind=>{
    if(setupApplies(kind,k))drawSetup(ctx,kind,x(i),plotTop,bodyWidth)
- })
+ }))
  const project=scale(count?[0,...nums]:nums,plotTop,base-plotTop)
  if(count){
    const zero=project(0)

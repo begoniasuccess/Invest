@@ -28,18 +28,22 @@ const {bandIndex,setup}=new Function(script.slice(script.indexOf('function bandI
 assert.deepEqual([null,undefined,0,2000,-2000,2001,-2001,4000,-4000,4001,-4001].map(bandIndex),
  [-1,-1,-1,-1,-1,0,1,0,1,2,3])
 for(const sign of [1,-1]){
- const r={session:'day',stamp:180000,c:100-sign,direction:[0,sign,3000*sign],orders:[0,0,sign]}
- const prev={session:'day',end:120000,c:100,orders:[0,0,0]}
+ const r={session:'day',stamp:180000,end:300000,orders:[0,0,sign]}
+ const prev={session:'day',stamp:0,end:120000,orders:[0,0,0]}
  const minutes=new Map([3,4,5].map(i=>[i*60000,{attack:[10+(i===5?-1:2)*sign,10]}]))
- assert.equal(setup(r,prev,minutes),'A')
- assert.equal(setup({...r,session:'night'},prev,minutes),undefined)
- assert.equal(setup({...r,direction:[0,-sign,3000*sign]},prev,minutes),undefined)
+ const a=sign>0?'A':'AN',b=sign>0?'B':'BN'
+ for(const direction of [null,[0,-sign,0],[0,0,1500],[0,-sign,3000],[0,sign,-5000]]){
+   assert.deepEqual(setup({...r,direction},prev,minutes),[a,b])
+ }
+ assert.deepEqual(setup({...r,session:'night'},prev,minutes),[])
+ assert.deepEqual(setup(r,undefined,minutes),[a])
+ assert.deepEqual(setup(r,{...prev,end:0},minutes),[a])
+ assert.deepEqual(setup(r,{...prev,orders:null},minutes),[a])
  minutes.get(180000).attack=[10-5*sign,10]
- assert.equal(setup(r,prev,minutes),'B')
- assert.equal(setup(r,{...prev,end:0},minutes),undefined)
- assert.equal(setup(r,{...prev,orders:null},minutes),undefined)
+ assert.deepEqual(setup(r,prev,minutes),[sign>0?'AN':'A',b])
  minutes.get(240000).attack=[null,10]
- assert.equal(setup(r,prev,minutes),undefined)
+ assert.deepEqual(setup(r,prev,minutes),[b])
+ assert.deepEqual(setup({...r,orders:prev.orders},prev,minutes),[])
 }
 assert.ok(!html.includes('id="tip"'))
 console.log('TX chart markers OK')
@@ -55,7 +59,7 @@ const buttons=panels.map(key=>({
 }))
 controls.toolTabs={querySelectorAll:()=>buttons}
 for(const key of panels)controls[key]={hidden:true}
-const marks=[{checked:true},{checked:false}]
+const marks=['setupA','setupAN','setupB','setupBN','studyOnly'].map(id=>controls[id]={id,checked:false})
 const layout=new Function('localStorage','$',`
  let session='all',groups=[['主散方向','direction']]
  ${script.slice(script.indexOf('function showTool('),script.indexOf('function paneControls('))}
@@ -71,11 +75,20 @@ assert.equal(layout.paneHeight('direction'),800)
 assert.deepEqual([...layout.hiddenPanes],['direction'])
 assert.equal(controls.span.value,'120')
 assert.equal(marks[0].checked,false)
+assert.equal(controls.setupB.checked,true)
+assert.equal(controls.setupBN.checked,true)
+assert.equal(controls.setupAN.checked,false)
+controls.setupBN.checked=false
+controls.setupAN.checked=true
 layout.heights.set('direction',155)
 layout.saveLayout()
 layout.heights.clear()
+controls.setupBN.checked=true
+controls.setupAN.checked=false
 layout.restoreLayout()
 assert.equal(layout.paneHeight('direction'),155)
+assert.equal(controls.setupBN.checked,false)
+assert.equal(controls.setupAN.checked,true)
 layout.showTool('markPanel')
 layout.saveLayout()
 layout.showTool('auditPanel')
@@ -123,8 +136,8 @@ console.log('TX zoom and date preference OK')
 
 const setupApplies=new Function(script.slice(script.indexOf('function setupApplies('),script.indexOf('function drawSetup('))+';return setupApplies')()
 const plotKeys=['direction','attack','orders','money','flow','iv','atm']
-assert.deepEqual(plotKeys.filter(k=>setupApplies('A',k)),['direction','attack'])
-assert.deepEqual(plotKeys.filter(k=>setupApplies('B',k)),['direction','attack','orders'])
+assert.deepEqual(plotKeys.filter(k=>setupApplies('A',k)),['attack'])
+assert.deepEqual(plotKeys.filter(k=>setupApplies('B',k)),['orders'])
 assert.ok(!plotKeys.some(k=>setupApplies(null,k)))
 console.log('TX subplot markers OK')
 
