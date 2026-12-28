@@ -32,6 +32,12 @@ for(const sign of [1,-1]){
  const prev={session:'day',stamp:0,end:120000,orders:[0,0,0]}
  const minutes=new Map([3,4,5].map(i=>[i*60000,{attack:[10+(i===5?-1:2)*sign,10]}]))
  const a=sign>0?'A':'AN',b=sign>0?'B':'BN'
+ const lag=sign>0?'P':'PN'
+ for(const [points,max,match] of [[5,5,true],[6,5,false],[0,5,true],[0,-1,false],[-1,-1,true]]){
+   const bar={...r,o:100,c:100+sign*points}
+   assert.deepEqual(setup(bar,undefined,minutes,3,1,max),match?[a,lag]:[a])
+   assert.deepEqual(setup(bar,undefined,minutes,4,1,max),[])
+ }
  for(const direction of [null,[0,-sign,0],[0,0,1500],[0,-sign,3000],[0,sign,-5000]]){
    assert.deepEqual(setup({...r,direction},prev,minutes,0,0),[a,b])
  }
@@ -63,7 +69,8 @@ const buttons=panels.map(key=>({
 }))
 controls.toolTabs={querySelectorAll:()=>buttons}
 for(const key of panels)controls[key]={hidden:true}
-const marks=['setupA','setupAN','setupB','setupBN','studyOnly'].map(id=>controls[id]={id,checked:false})
+controls.moveMax={valueAsNumber:-1}
+const marks=['setupA','setupAN','setupB','setupBN','setupP','setupPN','studyOnly'].map(id=>controls[id]={id,checked:false})
 const layout=new Function('localStorage','$',`
  let session='all',groups=[['主散方向','direction']]
  ${script.slice(script.indexOf('function showTool('),script.indexOf('function paneControls('))}
@@ -82,15 +89,19 @@ assert.equal(marks[0].checked,false)
 assert.equal(controls.setupB.checked,true)
 assert.equal(controls.setupBN.checked,true)
 assert.equal(controls.setupAN.checked,false)
+controls.setupP.checked=true
 controls.setupBN.checked=false
 controls.setupAN.checked=true
 layout.heights.set('direction',155)
 layout.saveLayout()
 layout.heights.clear()
+controls.setupP.checked=false
 controls.setupBN.checked=true
 controls.setupAN.checked=false
 layout.restoreLayout()
 assert.equal(layout.paneHeight('direction'),155)
+assert.equal(controls.setupP.checked,true)
+assert.equal(controls.moveMax.value,-1)
 assert.equal(controls.setupBN.checked,false)
 assert.equal(controls.setupAN.checked,true)
 layout.showTool('markPanel')
@@ -142,6 +153,7 @@ const setupApplies=new Function(script.slice(script.indexOf('function setupAppli
 const plotKeys=['direction','attack','orders','money','flow','iv','atm']
 assert.deepEqual(plotKeys.filter(k=>setupApplies('A',k)),['attack'])
 assert.deepEqual(plotKeys.filter(k=>setupApplies('B',k)),['orders'])
+for(const kind of ['P','PN'])assert.deepEqual(plotKeys.filter(k=>setupApplies(kind,k)),['attack'])
 assert.ok(!plotKeys.some(k=>setupApplies(null,k)))
 console.log('TX subplot markers OK')
 
