@@ -5,7 +5,77 @@ const fmt = val => val == null ? "—" : val.toLocaleString("zh-TW",{maximumFrac
 let data, left, size, panels=[], sequence=0;
 
 let average="20";
-const hiddenPlots=new Set();
+const viewKey="tx-report-view-v1";
+let saved={};
+try{saved=JSON.parse(localStorage.getItem(viewKey))||{}}catch{}
+const windows=new Map();
+for(const [key,value] of Object.entries(saved.windows||{})){
+  if(/^[0-9]$/.test(key)&&typeof value?.from==="string"&&typeof value.to==="string"){
+    windows.set(Number(key),value);
+  }
+}
+const hiddenPlots=new Set(Array.isArray(saved.hidden)?saved.hidden.filter(k=>typeof k==="string"):[]);
+if(["5","20","60"].includes(saved.average))average=saved.average;
+if(saved.paint==="classic")$("paint").value="classic";
+const initialReport=Number.isInteger(saved.report)&&saved.report>=0&&saved.report<10?saved.report:0;
+
+function remember(){
+  if(!data?.dates.length)return;
+  const report=Number($("report").value);
+  windows.set(report,{from:data.dates[left],to:data.dates[left+size-1]});
+  try{
+    localStorage.setItem(viewKey,JSON.stringify({report,average,paint:$("paint").value,
+      hidden:[...hiddenPlots],windows:Object.fromEntries(windows)}));
+  }catch{}
+}
+function savedRange(dates,interval){
+  if(interval){
+    const first=dates.findIndex(t=>t>=interval.from);
+    const last=dates.findLastIndex(t=>t<=interval.to);
+    if(first>=0&&last>=first)return [first,last-first+1];
+  }
+  const count=Math.min(100,dates.length);
+  return [dates.length-count,count];
+}
+function zoomRange(total,start,count,fraction,inward){
+  const n=inward?Math.max(1,Math.min(count-1,Math.round(count*.8))):
+    Math.min(total,Math.max(count+1,Math.round(count*1.25)));
+  const anchor=start+Math.floor(fraction*count);
+  const offset=Math.max(0,Math.min(total-n,anchor-Math.floor(fraction*n)));
+  return [offset,n,anchor];
+}
+function bindChart(canvas){
+  let drag=null;
+  const width=()=>Math.max(1,canvas.clientWidth-92);
+  const fraction=e=>Math.max(0,Math.min(1-Number.EPSILON,
+    (e.clientX-canvas.getBoundingClientRect().left)/width()));
+  canvas.addEventListener("wheel",e=>{
+    const delta=e.deltaY||e.deltaX;
+    if(!e.shiftKey||e.ctrlKey||e.metaKey||!delta||drag||!data?.dates.length)return;
+    e.preventDefault();
+    range(...zoomRange(data.dates.length,left,size,fraction(e),delta<0));
+  },{passive:false});
+  canvas.onpointerdown=e=>{
+    if(e.button!==0||drag||!data?.dates.length||size===data.dates.length)return;
+    canvas.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,start:left};
+    canvas.classList.add("panning");
+  };
+  canvas.onpointermove=e=>{
+    if(!data?.dates.length)return;
+    const index=Math.floor(fraction(e)*size);
+    if(!drag)return show(left+index);
+    if(drag.id!==e.pointerId)return;
+    const next=Math.max(0,Math.min(data.dates.length-size,
+      drag.start+Math.round((drag.x-e.clientX)*size/width())));
+    if(next!==left)range(next,size,next+index);
+    else show(left+index);
+  };
+  canvas.onlostpointercapture=()=>{
+    drag=null;
+    canvas.classList.remove("panning");
+  };
+}
 $("toolTabs").onclick=e=>{
   const target=e.target.closest("button");
   if(!target)return;
@@ -13,6 +83,7 @@ $("toolTabs").onclick=e=>{
     const panel=$(button.getAttribute("aria-controls"));
     panel.hidden=button!==target||!panel.hidden;
     button.setAttribute("aria-expanded",String(!panel.hidden));
+    if(panel.id==="auditPanel"&&!panel.hidden&&data?.dates.length)palette();
   }
 };
 function setAverage(value){
@@ -25,7 +96,7 @@ function setAverage(value){
 $("avg").onclick=e=>{
   if(e.target.value&&e.target.value!==average){
     setAverage(e.target.value);
-    refresh(true);
+    refresh();
   }
 };
 function addPlotToggle(box,title,id){
@@ -41,6 +112,7 @@ function addPlotToggle(box,title,id){
     if(box.hidden)hiddenPlots.delete(key);
     else hiddenPlots.add(key);
     sync();
+    remember();
     show(left+size-1);
   };
   sync();
@@ -53,9 +125,8 @@ function enableRange(enabled){
     $("all").classList.remove("active");
   }
 }
-async function refresh(keep=false){
-  const seq=++sequence, id=Number($("report").value);
-  if(!keep)size=0;
+async function refresh(){
+  const seq=++sequence, id=$("report").length?Number($("report").value):initialReport;
   $("averageTools").hidden=id>=6;
   $("barCount").textContent="讀取本機資料中…";
   $("info").textContent=$("alert").textContent="";
@@ -72,6 +143,7 @@ async function refresh(keep=false){
     if(seq!==sequence)return;
     data=d;
     if(!$("report").length)d.names.forEach((n,i)=>$("report").add(new Option(n,i)));
+    $("report").value=String(id);
     $("barCount").textContent="";
     const issues=[];
     if(d.conflicts)issues.push("來源衝突 "+d.conflicts+" 筆，已留白");
@@ -104,13 +176,9 @@ async function refresh(keep=false){
       });
       panels.push({canvas,labels});
       addPlotToggle(box,title,id);
-      canvas.onpointermove=e=>{
-        const x=e.clientX-canvas.getBoundingClientRect().left;
-        show(left+Math.min(size-1,Math.max(0,Math.floor(x*size/Math.max(1,canvas.clientWidth-92)))));
-      };
+      bindChart(canvas);
     }
-    if(keep&&size)range(left,size);
-    else range(d.dates.length-100,100);
+    range(...savedRange(d.dates,windows.get(id)));
   }catch{
     if(seq!==sequence)return;
     $("barCount").textContent="";
@@ -137,7 +205,7 @@ function palette(){
   panel.append(note);
 }
 $("paint").onchange=()=>range(left,size);
-function range(start,count){
+function range(start,count,cursor){
   if(!data?.dates.length)return;
   size=Math.max(1,Math.min(count,data.dates.length));
   left=Math.max(0,Math.min(start,data.dates.length-size));
@@ -150,8 +218,9 @@ function range(start,count){
   $("barCount").textContent=(+$("report").value===9?"60 分 K":"日 K")+" · "+fmt(size)+" 根";
   $("start").value=data.dates[left].slice(0,10);
   $("end").value=data.dates[left+size-1].slice(0,10);
-  palette();
-  show(left+size-1);
+  if(!$("auditPanel").hidden)palette();
+  show(cursor??left+size-1);
+  remember();
 }
 function show(pos){
   const current=data.values[pos], rows=data.values.slice(left,left+size);
@@ -241,8 +310,8 @@ $("sync").onclick=async()=>{
   finally{$("sync").disabled=false}
 };
 $("report").onchange=()=>refresh();
-$("refresh").onclick=()=>refresh(true);
+$("refresh").onclick=()=>refresh();
 $("latest").onclick=()=>range(data.dates.length-size,size);
 setAverage(average);
-window.onresize=()=>range(left,size);
+window.onresize=()=>{if(data?.dates.length)show(left+size-1)};
 refresh();

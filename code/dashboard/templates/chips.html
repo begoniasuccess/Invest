@@ -44,6 +44,7 @@ small,#barCount{color:#52697c;font-size:12px}
 #legend b{color:#126c67}
 article{padding:9px 6px;border-bottom:1px solid #dce5ed}
 article span{display:inline-block;margin-left:12px}
+canvas.panning{cursor:grabbing}
 canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
 @media(max-width:900px){
  main{padding-inline:9px}
@@ -112,7 +113,7 @@ canvas{width:100%;display:block;touch-action:pan-y;cursor:crosshair}
 <div id="status" role="status"></div>
 <div id="legend"></div>
 <div id="charts"></div>
-<small>拖曳滑桿平移，移動游標同步查值。空心 K 棒表示色碼未核對或有衝突。</small>
+<small>按住 Shift 搭配滾輪縮放，左右拖曳圖表或滑桿平移。移動游標同步查值。空心 K 棒表示色碼未核對或有衝突。</small>
 </main>
-<script src="/static/chips.js?v=20261228-tools"></script>
+<script src="/static/chips.js?v=20261228-zoom"></script>
 </html>
