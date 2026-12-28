@@ -133,11 +133,13 @@ assert.deepEqual(allGroups.map(g=>g[1]),['direction','attack','orders','money','
 for(const [,key,count] of allGroups){
  assert.equal(guide[key].labels.length,count)
  assert.equal(plots[key].length,count)
- assert.ok(guide[key].note)
+ assert.ok(guide[key].note && guide[key].source)
 }
-assert.deepEqual(guide.direction.labels,['散戶方向','主力方向','主散總和'])
+assert.deepEqual(guide.direction.labels,['散戶','大戶','總和'])
+assert.deepEqual(guide.attack.labels,['多方攻擊','空方攻擊'])
+assert.deepEqual(guide.flow.labels,['OPOF'])
 assert.deepEqual(guide.orders.labels,['大戶掛單','散戶成交','市場掛單'])
-assert.deepEqual(guide.money.labels,['買權總和','賣權總和','買權主力','賣權主力'])
+assert.deepEqual(guide.money.labels,['Call-總和','Put-總和','Call-主力','Put-主力'])
 assert.deepEqual(plots.orders.map(p=>p[0]),['bar','bar','line'])
 assert.deepEqual(plots.money.map(p=>p[0]),['bar','bar','line','line'])
 assert.equal(seriesColor(plots.flow[0],-1),plots.flow[0][2])
