@@ -307,14 +307,14 @@ const guide={
   note:'紅柱減綠柱是該分鐘的攻擊差。日盤 3 分 K 的研究標記會加總三分鐘的攻擊差，不能只看棒末兩個數字。'
  },
  orders:{
-  labels:['掛單 open','掛單 low','掛單 W（high）'],
-  source:'trade_info',
-  note:'菱形條件比較第三欄紅線 W 與前一棒的差。主散為正看 W 增加，為負看 W 減少。前兩欄的交易人分類與 W 的計算公式尚未核實。'
+  labels:['大戶掛單','散戶成交','市場掛單'],
+  source:'期天 TX-1「掛單能量」設定 → 樣式。灰色 0 是基準線，不另計一欄。',
+  note:'藍柱看大戶掛單，綠柱看散戶已成交的量，紅線看市場掛單。菱形條件用第三欄（W）與前一棒比較，主散為正看 W 增加，為負看 W 減少。'
  },
  money:{
-  labels:['金流 open','金流 high','金流 low','金流 close'],
-  source:'opmf_acc',
-  note:'前兩個數字是柱，後兩個是線。各欄與買權、賣權及買賣方的對應尚未核實，請勿只憑顏色判斷。'
+  labels:['買權總和','賣權總和','買權主力','賣權主力'],
+  source:'期天 TX-1「選擇權金流」設定 → 樣式。期天以柱顯示四欄，本頁將主力兩欄畫成線。灰色 0 是基準線。',
+  note:'粉紅柱與紅線看買權（Call），青綠柱與深綠線看賣權（Put）。柱是全市場總和，線是主力。正值表示淨買入，負值表示淨賣出。'
  },
  flow:{labels:['選擇權訂單流'],note:'只有一個數字。正值為橘柱，負值為藍柱。顏色依數值正負切換。'},
  iv:{labels:['隱含波動率（IV）'],note:'紫色階梯線顯示由選擇權價格反映的預期波動程度。數字越高代表預期波動越大，沒有指定漲跌方向。'},
@@ -335,7 +335,7 @@ function renderGuide(){
    if(key==='attack')example='棒末攻擊差 '+fmt(numbers[0]-numbers[1])+'。'
  }
  $('guideNote').textContent=example+entry.note
- $('guideSource').textContent=entry.source?'來源 '+entry.source+'，英文欄名只用於辨識數列，與 K 棒價格無關。':''
+ $('guideSource').textContent=entry.source?'依據 '+entry.source:''
  const host=$('guideValues')
  if(host.dataset.key!==key){
    host.dataset.key=key
