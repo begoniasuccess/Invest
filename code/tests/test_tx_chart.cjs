@@ -43,3 +43,31 @@ for(const sign of [1,-1]){
 }
 assert.ok(!html.includes('id="tip"'))
 console.log('TX chart markers OK')
+
+const storage=new Map()
+const controls={
+ controls:{querySelectorAll:()=>marks},bands:{parentElement:{open:true}},
+ sessions:{children:[]},span:{value:'0',options:[{value:'120'}]}
+}
+const marks=[{checked:true},{checked:false}]
+const layout=new Function('localStorage','$',`
+ let session='all',groups=[['主散方向','direction']]
+ ${script.slice(script.indexOf('const layoutKey='),script.indexOf('function paneControls('))}
+ return {saveLayout,restoreLayout,hiddenPanes,heights,paneHeight,layoutKey}
+`)({getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},id=>controls[id])
+storage.set(layout.layoutKey,'{')
+layout.restoreLayout()
+assert.equal(layout.paneHeight('price'),182)
+storage.set(layout.layoutKey,JSON.stringify({hidden:['direction','unknown'],heights:{price:268,direction:9999},span:'120',marks:[false,true]}))
+layout.restoreLayout()
+assert.equal(layout.paneHeight('price'),268)
+assert.equal(layout.paneHeight('direction'),800)
+assert.deepEqual([...layout.hiddenPanes],['direction'])
+assert.equal(controls.span.value,'120')
+assert.equal(marks[0].checked,false)
+layout.heights.set('direction',155)
+layout.saveLayout()
+layout.heights.clear()
+layout.restoreLayout()
+assert.equal(layout.paneHeight('direction'),155)
+console.log('TX chart layout OK')

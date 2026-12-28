@@ -3,9 +3,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>日報下載進度 · Invest Dashboard</title>
 <style>
-*{box-sizing:border-box}body{background:#eff3f6;color:#183248;font:14px/1.55 system-ui;margin:0;font-variant-numeric:tabular-nums}
-main{max-width:1320px;margin:auto;padding:0 3vw 3rem}nav,header,section{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-nav{border-bottom:1px solid #cad5dc;padding:16px 0;gap:22px}a{color:#476077;text-decoration:none}
+*{box-sizing:border-box}body{background:#f2f5f8;color:#183248;font:14px/1.55 system-ui;margin:0;font-variant-numeric:tabular-nums}
+main{max-width:1320px;margin:auto;padding:0 3vw 3rem}header,section{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 strong{color:#007967}h1,h2{font-size:22px;margin:18px auto 18px 0}h2{font-size:18px}
 button,input,select{font:inherit;border:1px solid #c7d5df;border-radius:6px;padding:6px 10px;background:white;color:inherit;cursor:pointer}
 button:hover,button:focus{background:#006f64;color:white}article{background:white;border:1px solid #dae2e8;border-radius:10px;overflow:auto;margin-top:12px}
@@ -20,10 +19,9 @@ td:nth-child(3) progress{accent-color:#436bc4}.warn{color:#a34c09;font-weight:65
 #list td:nth-child(2){color:#006f64;font-weight:700;font-size:16px}
 #list td:last-child,#overview th:last-child{text-align:right}
 #list button{font-weight:400;text-decoration:none}
-@media(max-width:520px){#list td,#overview th{padding:8px 5px;font-size:13px}#list td:first-child{white-space:normal}}
+@media(max-width:520px){ #list td,#overview th{padding:8px 5px;font-size:13px}#list td:first-child{white-space:normal}}
 </style>
 <main>
-<nav><a href="/">Invest Dashboard</a><a href="/tx-chips">台指期下載進度</a><a href="/tx-chips/chart">指標圖表</a><a href="/tx-chips/reports">籌碼日報</a><strong>日報下載進度</strong></nav>
 <header><h1>籌碼日報 · 下載進度</h1><button id="update">更新進度</button></header>
 <p id="message" role="status">正在核對本機下載檔和交易日曆…</p>
 <article id="overview"><table><thead><tr><th>報表</th><th>從這天往前拉</th><th>明細</th></tr></thead><tbody id="list"></tbody></table></article>

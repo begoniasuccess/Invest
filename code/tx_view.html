@@ -28,9 +28,13 @@ button:disabled{opacity:.4;cursor:default}
 #legend b{color:#126c67}canvas{display:block;width:100%;height:645px;cursor:crosshair;touch-action:pan-y}
 #range{width:100%;accent-color:#126c67;padding:0}
 #controls{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;font-size:13px}
-#controls label,#controls span{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
-#controls span{border:1px solid #dce5ed;border-radius:6px;padding-left:3px}
-#controls button{font-size:12px;border:0;border-left:1px solid #dce5ed;padding:4px 7px}
+#controls label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+#plot{position:relative}
+.grip{position:absolute;right:0;cursor:ns-resize;touch-action:none;user-select:none}
+.grip.axis{width:65px}
+.grip.edge{left:0;height:9px}
+.grip:hover,.grip:focus-visible,.grip.dragging{background:#0783771a;outline:1px solid #07837766}
+.grip.edge:after{content:'';display:block;margin:3px auto;width:34px;height:3px;background:#96acb9;border-radius:2px}
 #controls input{accent-color:#126c67;margin:3px}
 #controls details{width:100%;background:#f6f9fb;padding:6px 10px;border-radius:6px}
 #controls summary{cursor:pointer;font-weight:600}
@@ -164,7 +168,9 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <div id="dayAudit" aria-live="polite"></div>
 <p id="warning"></p>
 <div id="controls">
- <div id="panes" class="flex"></div>
+ <details><summary>圖表顯示　<small>上下拖曳右側刻度或圖表下緣調整高度，雙擊還原</small></summary>
+  <div id="panes" class="flex"></div>
+ </details>
  <details open><summary>主圖條件標記</summary>
   <div class="flex" id="bands"><b>主散總和（棒末）</b></div>
   <div class="flex">
@@ -177,7 +183,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
  </details>
 </div>
 <div id="legend"></div>
-<div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas></div>
+<div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="grips"></div></div>
 <input id="range" type="range" aria-label="移動時間範圍" min="0" value="0" hidden>
 <footer>各盤自開盤起分組，成交量加總，尾棒可短於設定。附圖取每棒末分鐘原值，未驗證與期天原生多分 K 相同。缺分鐘的整棒略過，虛線標示跨盤或中斷，空值不補零。左右鍵逐棒移動。</footer>
 </article>
@@ -665,30 +671,104 @@ function setup(r,prev,minutes){
     sign*(r.c-prev.c)<0&&Number.isFinite(r.orders?.[2])&&Number.isFinite(prev.orders?.[2])&&
     sign*(r.orders[2]-prev.orders[2])>0)return 'B'
 }
-const hiddenPanes=new Set(),largePanes=new Set()
+const layoutKey='tx-chart-layout-v1'
+const hiddenPanes=new Set(),heights=new Map()
+const panes=()=>[['主圖','price'],...groups]
+const paneHeight=k=>heights.get(k)??(k==='price'?182:58)
+const clampHeight=(k,h)=>Math.max(k==='price'?110:58,Math.min(800,Math.round(h)))
+const markInputs=()=>[...$('controls').querySelectorAll('input')]
+function saveLayout(){
+ try{
+   localStorage.setItem(layoutKey,JSON.stringify({
+     hidden:[...hiddenPanes],heights:Object.fromEntries(heights),session,span:$('span').value,
+     marks:markInputs().map(c=>c.checked),panel:$('bands').parentElement.open
+   }))
+ }catch{}
+}
+function restoreLayout(){
+ let saved
+ try{saved=JSON.parse(localStorage.getItem(layoutKey))}catch{return}
+ if(!saved)return
+ for(const [,k] of panes()){
+   if(Array.isArray(saved.hidden)&&saved.hidden.includes(k))hiddenPanes.add(k)
+   const h=saved.heights?.[k]
+   if(Number.isFinite(h))heights.set(k,clampHeight(k,h))
+ }
+ if(['day','night','all'].includes(saved.session))session=saved.session
+ for(const b of $('sessions').children)b.classList.toggle('active',b.dataset.s===session)
+ if([...$('span').options].some(o=>o.value===saved.span))$('span').value=saved.span
+ markInputs().forEach((c,i)=>{
+   if(typeof saved.marks?.[i]==='boolean')c.checked=saved.marks[i]
+ })
+ if(typeof saved.panel==='boolean')$('bands').parentElement.open=saved.panel
+}
 function paneControls(){
  $('panes').replaceChildren()
- for(const [name,key] of [['主圖','price'],...groups]){
-   const item=node('span',''),label=node('label',''),check=node('input',''),zoom=node('button','')
-   check.type='checkbox';check.checked=!hiddenPanes.has(key)
-   label.append(check,name)
+ for(const [name,key] of panes()){
+   const button=node('button',name)
    function sync(){
-     zoom.disabled=!check.checked
-     zoom.textContent=largePanes.has(key)?'還原':'放大'
-     zoom.setAttribute('aria-label',zoom.textContent+name)
+     const shown=!hiddenPanes.has(key)
+     button.classList.toggle('active',shown)
+     button.setAttribute('aria-pressed',shown)
+     button.title=(shown?'隱藏':'顯示')+name
    }
-   check.onchange=()=>{
-     if(check.checked)hiddenPanes.delete(key)
+   button.onclick=()=>{
+     if(hiddenPanes.has(key))hiddenPanes.delete(key)
      else hiddenPanes.add(key)
-     sync();draw()
+     sync();saveLayout();draw()
    }
-   zoom.onclick=()=>{
-     if(largePanes.has(key))largePanes.delete(key)
-     else largePanes.add(key)
-     sync();draw()
-   }
-   sync();item.append(label,zoom);$('panes').append(item)
+   sync();$('panes').append(button)
  }
+ const reset=node('button','還原全部高度')
+ reset.onclick=()=>{heights.clear();saveLayout();draw()}
+ $('panes').append(reset)
+}
+function makeGrip(name,k,kind){
+ const grip=node('div','','grip '+kind)
+ grip.title=name+'：上下拖曳調整高度，雙擊還原'
+ if(kind==='edge'){
+   grip.tabIndex=0;grip.setAttribute('role','separator')
+   grip.setAttribute('aria-label',name+'高度')
+   grip.setAttribute('aria-valuemin',clampHeight(k,0))
+   grip.setAttribute('aria-valuemax',800)
+ }
+ let drag
+ grip.onpointerdown=e=>{
+   if(e.button!==0||drag)return
+   grip.setPointerCapture(e.pointerId)
+   drag={id:e.pointerId,y:e.clientY,h:paneHeight(k)}
+   grip.classList.add('dragging')
+ }
+ grip.onpointermove=e=>{
+   if(drag?.id!==e.pointerId)return
+   heights.set(k,clampHeight(k,drag.h+e.clientY-drag.y));draw()
+ }
+ grip.onlostpointercapture=()=>{
+   drag=null;grip.classList.remove('dragging');saveLayout()
+ }
+ grip.ondblclick=()=>{heights.delete(k);saveLayout();draw()}
+ grip.onkeydown=e=>{
+   if(!['ArrowUp','ArrowDown'].includes(e.key))return
+   e.preventDefault()
+   heights.set(k,clampHeight(k,paneHeight(k)+(e.key==='ArrowUp'?-12:12)))
+   saveLayout();draw()
+ }
+ return grip
+}
+function positionGrips(){
+ const visible=panes().filter(([,k])=>!hiddenPanes.has(k))
+ const keys=visible.map(([,k])=>k).join(',')
+ const host=$('grips')
+ if(keys!==host.dataset.keys){
+   host.dataset.keys=keys
+   host.replaceChildren(...visible.flatMap(([name,k])=>[makeGrip(name,k,'axis'),makeGrip(name,k,'edge')]))
+ }
+ let top=0
+ visible.forEach(([,k],i)=>{
+   const h=paneHeight(k),axis=host.children[2*i],edge=host.children[2*i+1]
+   axis.style.top=top+'px';axis.style.height=h+'px'
+   top+=h;edge.style.top=(top-4)+'px';edge.setAttribute('aria-valuenow',h)
+ })
 }
 const bandChecks=bands.map(([name,color])=>{
  const label=node('label',''),check=node('input',''),chip=node('i','')
@@ -699,9 +779,9 @@ const bandChecks=bands.map(([name,color])=>{
 $('bands').prepend(node('button','關閉底色'))
 $('bands').firstChild.onclick=()=>{
  const on=!bandChecks.every(c=>c.checked)
- bandChecks.forEach(c=>c.checked=on);draw()
+ bandChecks.forEach(c=>c.checked=on);saveLayout();draw()
 }
-$('controls').onchange=event=>{if(!$('panes').contains(event.target))draw()}
+$('controls').onchange=()=>{saveLayout();draw()}
 function filter(keep=false){
  const rows=all.filter(r=>session==='all'||r.session===session)
  filtered=aggregate(rows,period)
@@ -722,9 +802,8 @@ const canvas=$('chart'),ctx=canvas.getContext('2d')
 let left,step
 function draw(){
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
- const price=hiddenPanes.has('price')?0:largePanes.has('price')?420:182
- const height=k=>largePanes.has(k)?212:58
- const bottom=visible.reduce((sum,[,k])=>sum+height(k),price)
+ const price=hiddenPanes.has('price')?0:paneHeight('price')
+ const bottom=visible.reduce((sum,[,k])=>sum+paneHeight(k),price)
  const w=canvas.clientWidth,h=bottom?bottom+24:60,dpr=window.devicePixelRatio||1
  const research=period===3&&session!=='night'
  $('setupA').disabled=$('setupB').disabled=!research
@@ -733,7 +812,9 @@ function draw(){
  canvas.style.height=h+"px";canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
  ctx.font='12px system-ui';ctx.fillStyle='#496177'
  $('detail').replaceChildren();$('legend').replaceChildren()
- if(!bottom){ctx.fillText("請勾選上方圖表以顯示",15,35);return}
+ $('grips').hidden=!view.length
+ if(view.length)positionGrips()
+ if(!bottom){ctx.fillText("請展開「圖表顯示」選擇要看的圖表",15,35);return}
  if(!view.length){ctx.fillText('此時段沒有資料',15,40);return}
  left=w<580?5:12;step=(w-left-65)/view.length
  const x=i=>left+(i+.5)*step,cur=view[selected]
@@ -774,7 +855,7 @@ function draw(){
  }
  let offset=price
  visible.forEach(([name,k,n])=>{
- const top=offset,rowHeight=height(k),styles=plots[k],series=view.map(r=>values(r,k,n))
+ const top=offset,rowHeight=paneHeight(k),styles=plots[k],series=view.map(r=>values(r,k,n))
  offset+=rowHeight
  const nums=series.flat().filter(v=>v!=null)
  const color=(a,v)=>v<0&&styles[a][2]||styles[a][1]
@@ -861,11 +942,11 @@ canvas.onkeydown=e=>{
 }
 $('sessions').onclick=e=>{
  if(!e.target.dataset.s)return
- session=e.target.dataset.s
+ session=e.target.dataset.s;saveLayout()
  for(let button of $('sessions').children)button.classList.toggle('active',button.dataset.s===session)
  filter()
 }
-$('span').onchange=()=>filter();$('range').oninput=()=>filter(true)
+$('span').onchange=()=>{saveLayout();filter()};$('range').oninput=()=>filter(true)
 $('day').onchange=()=>loadDay()
 function change(i){$('day').selectedIndex=i;loadDay()}
 $('older').onclick=()=>change($('day').selectedIndex+1)
@@ -880,6 +961,8 @@ if(charts){
  input.onchange=()=>{if(input.reportValidity())setPeriod(+input.value);else input.value=period}
  input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
  try{const n=Number(localStorage.getItem('tx-chart-minutes'));if(Number.isInteger(n)&&n>=1&&n<=840)period=n}catch{}
+ restoreLayout()
+ $('bands').parentElement.ontoggle=saveLayout
  setPeriod(period)
  $('refresh').onclick=chartRefresh;window.onresize=draw;chartRefresh()
 }else{

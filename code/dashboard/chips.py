@@ -2,21 +2,23 @@
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.templating import Jinja2Templates
 
 import chips_reports
 
 router = APIRouter(prefix="/tx-chips/reports")
 
 
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+
 @router.get("")
-def page():
-    return FileResponse(Path(__file__).parent / "templates" / "chips.html")
-
-
 @router.get("/progress")
-def progress_page():
-    return FileResponse(Path(__file__).parent / "templates" / "chips_progress.html")
+def page(request: Request):
+    return templates.TemplateResponse(
+        request=request, name="tx_chips.html",
+        context={"reports": True, "progress": request.url.path.endswith("/progress")},
+    )
 
 
 @router.get("/progress/data")

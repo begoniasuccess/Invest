@@ -13,7 +13,8 @@
     { id: "margin-maintenance", href: "/margin-maintenance", icon: "bi-percent", label: "融資維持率", group: "tw" },
     { id: "raw-data", href: "/raw-data", icon: "bi-table", label: "原始資料", group: "tw" },
     { id: "kline", href: "/kline", icon: "bi-graph-up", label: "K 線圖", group: "tw" },
-    { id: "tx-chips", href: "/tx-chips", icon: "bi-activity", label: "台指期籌碼", group: "tw" },
+    { id: "tx-chips", href: "/tx-chips/chart", icon: "bi-graph-up", label: "圖表", group: "tw" },
+    { id: "tx-reports", href: "/tx-chips/reports", icon: "bi-file-earmark-bar-graph", label: "日報", group: "tw" },
     { id: "replay", href: "/replay", icon: "bi-play-circle", label: "台股行情回放", group: "tw" },
     { id: "paper-trade", href: "/paper-trade", icon: "bi-journal-check", label: "模擬交易績效", group: "tw" },
     { id: "yu-key-levels", href: "/yu-key-levels", icon: "bi-bullseye", label: "Yu 點位分析", group: "tw" },
@@ -25,6 +26,7 @@
   ];
 
   const SUBGROUPS = [
+    {id:"tx-group",label:"台指期籌碼",icon:"bi-activity",children:["tx-chips","tx-reports"]},
     {id:"basic-analysis",label:"基礎分析",icon:"bi-bar-chart-line",children:["distribution","cycles","night-bucket"]},
     {id:"strategy-sim",label:"策略模擬",icon:"bi-diagram-3",children:["replay","paper-trade","paper-journal","research-lab","yu-key-levels"]},
   ];

@@ -1,9 +1,12 @@
+{% set primary = "籌碼日報" if reports else "指標圖表" %}
+{% set progress = progress if reports else not chart %}
+{% set title = "下載進度" if progress else primary %}
 <!doctype html>
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ "指標圖表" if chart else "下載進度" }} · 台指期籌碼 · Invest Dashboard</title>
+  <title>{{ title }} · 台指期籌碼 · Invest Dashboard</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='/favicon.svg') }}?v=20260815-1">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
@@ -13,9 +16,9 @@
     .tx-tabs a{padding:12px 2px;text-decoration:none;color:#516678;border-bottom:3px solid transparent}
     .tx-tabs a[aria-current]{color:#07685d;border-color:#078377;font-weight:700}
   </style>
-  <script src="{{ url_for('static', path='/navigation.js') }}?v=20261221-tx"></script>
+  <script src="{{ url_for('static', path='/navigation.js') }}?v=20261227-tx-menu"></script>
 </head>
-<body data-page="tx-chips">
+<body data-page="{{ "tx-reports" if reports else "tx-chips" }}">
   <header class="mobile-nav-bar"><button id="mobileMenuBtn" class="mobile-menu-btn" type="button" aria-label="開啟選單"><i class="bi bi-list"></i></button><a class="mobile-brand" href="/"><span class="brand-mark"><i class="bi bi-graph-up-arrow"></i></span><span>Yu Invest</span></a></header>
   <div class="app-layout">
     <aside id="appSidebar" class="sidebar flex-column">
@@ -29,22 +32,31 @@
 
     <main class="main-content">
       <nav class="tx-tabs" aria-label="台指期籌碼">
-        <a href="/tx-chips" {% if not chart %}aria-current="page"{% endif %}>下載進度</a>
-        <a href="/tx-chips/chart" {% if chart %}aria-current="page"{% endif %}>指標圖表</a>
-        <a href="/tx-chips/reports">籌碼日報</a>
+        <a href="{{ '/tx-chips/reports' if reports else '/tx-chips/chart' }}" {% if not progress %}aria-current="page"{% endif %}>{{ primary }}</a>
+        <a href="{{ '/tx-chips/reports/progress' if reports else '/tx-chips' }}" {% if progress %}aria-current="page"{% endif %}>下載進度</a>
       </nav>
-      <iframe id="tx-frame" title="台指期籌碼" src="/tx-data/{% if chart %}?page=chart&amp;day={{ request.query_params.get('day','')|urlencode }}{% endif %}"></iframe>
+      {% if reports %}
+        {% set content %}{% include "chips_progress.html" if progress else "chips.html" %}{% endset %}
+        <iframe id="tx-frame" title="{{ title }}" srcdoc="{{ content|forceescape }}"></iframe>
+      {% else %}
+        <iframe id="tx-frame" title="{{ title }}" src="/tx-data/{% if chart %}?page=chart&amp;day={{ request.query_params.get('day','')|urlencode }}{% endif %}"></iframe>
+      {% endif %}
     </main>
   </div>
   <script>
     const frame = document.getElementById("tx-frame");
-    frame.addEventListener("load", () => {
+    let observer;
+    function fitFrame() {
+      observer?.disconnect();
       const content = frame.contentDocument.body;
-      const observer = new ResizeObserver(() => {
+      if (!content) return;
+      observer = new ResizeObserver(() => {
         frame.style.height = Math.ceil(content.getBoundingClientRect().height + 24) + "px";
       });
       observer.observe(content);
-    });
+    }
+    frame.addEventListener("load", fitFrame);
+    fitFrame();
   </script>
 </body>
 </html>
