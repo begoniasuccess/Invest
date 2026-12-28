@@ -254,7 +254,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
   <div id="guideValues"></div>
   <div id="guideNote"></div>
   <small id="guideSource"></small>
-  <small>K 代表千，M 代表百萬，— 代表缺值。多分 K 的附圖顯示棒末一分鐘的值。</small>
+  <small>K 代表千，M 代表百萬，— 代表缺值。多分 K 的攻擊力道分別加總多空攻擊量，其他附圖顯示棒末值。</small>
  </div>
  <div class="toolPanel" id="markPanel" hidden>
   <div class="flex" id="bands"><b>主散總和（棒末）</b></div>
@@ -292,7 +292,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <div id="legend"></div>
 <div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="grips"></div></div>
 <input id="range" type="range" aria-label="移動時間範圍" min="0" value="0" hidden>
-<footer>按 ＋／− 或 Shift 搭配滾輪縮放，左右拖曳圖表平移。各盤自開盤起分組，成交量加總，尾棒可短於設定。附圖取每棒末分鐘原值，未驗證與期天原生多分 K 相同。缺分鐘的整棒略過，虛線標示跨盤或中斷，空值不補零。左右鍵逐棒移動。</footer>
+<footer>按 ＋／− 或 Shift 搭配滾輪縮放，左右拖曳圖表平移。各盤自開盤起分組，成交量加總，尾棒可短於設定。攻擊量按棒加總，其餘附圖取棒末值。多分 K 由本機分鐘資料合成。缺分鐘的整棒略過，虛線標示跨盤或中斷，空值不補零。左右鍵逐棒移動。</footer>
 </article>
 <article class="chart-only"><section><h2>K 棒明細</h2><small>游標前後各兩筆 · 時間為台北時間</small></section><div id="detail"></div></article>
 </div></main>
@@ -325,7 +325,7 @@ const guide={
  attack:{
   labels:['多方攻擊','空方攻擊'],
   source:'期天 TX-1「攻擊力道」樣式。原圖兩個「攻擊差值」圖層均未勾選。',
-  note:'紅柱是多方攻擊，綠柱是空方攻擊。本頁用多方減空方計算攻擊差。日盤 3 分 K 標記加總三分鐘的攻擊差，左上角只顯示棒末數值。'
+  note:'紅柱是多方攻擊，綠柱是空方攻擊。本頁用多方減空方計算攻擊差。本棒內多方、空方各自加總，柱狀圖、左上角數字及日盤 3 分 K 標記共用同一組數值。'
  },
  orders:{
   labels:['大戶掛單','散戶成交','市場掛單'],
@@ -355,7 +355,7 @@ function renderGuide(){
  let example=''
  if(numbers.length&&numbers.every(Number.isFinite)){
    if(key==='direction'&&numbers[0]+numbers[1]===numbers[2])example='本棒 '+fmt(numbers[0])+' ＋ ('+fmt(numbers[1])+') ＝ '+fmt(numbers[2])+'。'
-   if(key==='attack')example='棒末攻擊差 '+fmt(numbers[0]-numbers[1])+'。'
+   if(key==='attack')example='本棒攻擊差 '+signed(numbers[0]-numbers[1])+'。'
  }
  $('guideNote').textContent=example+entry.note
  $('guideSource').textContent=entry.source?'依據 '+entry.source:''
@@ -376,6 +376,7 @@ function renderGuide(){
    item.lastChild.style.color=numbers[i]==null?'#778899':color
  })
 }
+const signed=n=>(n>0?'+':'')+fmt(n)
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2})
 const values=(r,k,n)=>Array.from({length:n},(_,i)=>n===1?r[k]:r[k]?.[i])
 let dates=[],all=[],filtered=[],view=[],session='all',selected=0,seq=0
@@ -840,7 +841,9 @@ function aggregate(rows,n){
  for(const [stamp,{size,items}] of buckets){
   if(items.length!==size||items.some((r,i)=>r.stamp!==stamp+i*60000))continue
   const last=items.at(-1)
-  bars.push({...last,stamp,end:last.stamp,o:items[0].o,h:Math.max(...items.map(r=>r.h)),
+  const attack=[0,1].map(k=>items.every(r=>Number.isFinite(r.attack?.[k]))
+    ?items.reduce((sum,r)=>sum+r.attack[k],0):null)
+  bars.push({...last,attack,stamp,end:last.stamp,o:items[0].o,h:Math.max(...items.map(r=>r.h)),
    l:Math.min(...items.map(r=>r.l)),volume:items.some(r=>r.volume==null)?null:items.reduce((v,r)=>v+r.volume,0)})
  }
  return bars
@@ -862,15 +865,14 @@ function bandIndex(z){
  if(!Number.isFinite(z)||Math.abs(z)<=2000)return -1
  return (Math.abs(z)>4000?2:0)+(z<0?1:0)
 }
-function setup(r,prev,minutes,attackMin,orderMin,moveMax=5){
+function attackDelta(r){
+ const [buy,sell]=r.attack??[]
+ return Number.isFinite(buy)&&Number.isFinite(sell)?buy-sell:null
+}
+function setup(r,prev,attackMin,orderMin,moveMax=5){
  const signals=[]
  if(r.session!=='day'||r.end!==r.stamp+120000)return signals
- let attack=0
- for(let i=0;i<3;i++){
-   const pair=minutes.get(r.stamp+i*60000)?.attack
-   if(!Number.isFinite(pair?.[0])||!Number.isFinite(pair?.[1])){attack=null;break}
-   attack+=pair[0]-pair[1]
- }
+ const attack=attackDelta(r)
  if(attack&&Math.abs(attack)>=attackMin)signals.push(attack>0?'A':'AN')
  if(prev?.session==='day'&&prev.end+60000===r.stamp&&prev.end===prev.stamp+120000&&
     Number.isFinite(r.orders?.[2])&&Number.isFinite(prev.orders?.[2])){
@@ -1059,9 +1061,8 @@ const divChecks=divTypes.map(([symbol,name,color])=>{
  return check
 })
 function refreshSetups(){
- const minutes=new Map(all.map(r=>[r.stamp,r]))
  const a=$('attackMin').valueAsNumber,b=$('orderMin').valueAsNumber,limit=$('moveMax').valueAsNumber
- filtered.forEach((r,i)=>r.setup=setup(r,filtered[i-1],minutes,a,b,limit))
+ filtered.forEach((r,i)=>r.setup=setup(r,filtered[i-1],a,b,limit))
 }
 $('controls').onchange=e=>{
  if(e.target.classList.contains('threshold')){
@@ -1243,6 +1244,10 @@ function draw(){
    if(pos+width<w)text(label,pos,top+15,v==null?'#778899':color(a,v))
    pos+=width+12
  })
+ if(k==='attack'){
+   const delta=attackDelta(cur),label='差 '+(delta==null?'—':signed(delta))
+   if(pos+ctx.measureText(label).width<w-65)text(label,pos,top+15,'#496177')
+ }
  if(!nums.length)return
  const count=styles.filter(([type])=>type==='bar').length
  const base=top+rowHeight-6
@@ -1303,7 +1308,13 @@ function draw(){
  let i=Math.round(j*(view.length-1)/(ticks||1))
  text(clock(view[i].stamp).slice(5),Math.max(0,Math.min(w-95,x(i)-40)),h-6)
  }
- $('legend').append(node('b',barTime(cur)+' '+(cur.session==='day'?'日盤':'夜盤')),node('span','　開 '+fmt(cur.o)+'　高 '+fmt(cur.h)+'　低 '+fmt(cur.l)+'　收 '+fmt(cur.c)+'　量 '+fmt(cur.volume)))
+ $('legend').append(node('b',barTime(cur)+' '+(cur.session==='day'?'日盤':'夜盤')),node('span','　開 '+fmt(cur.o)+'　高 '+fmt(cur.h)+'　低 '+fmt(cur.l)+'　收 '+fmt(cur.c)+'　量 '+(cur.volume>=1000?(cur.volume/1000).toFixed(2)+'K ('+fmt(cur.volume)+')':fmt(cur.volume))))
+ const previous=filtered[Number($('range').value)+selected-1]
+ if(previous?.end+60000===cur.stamp&&previous.session===cur.session&&previous.c>0){
+   const change=cur.c-previous.c
+   $('legend').append(node('span','　較前收 '+signed(change)+' ('+(change>0?'+':'')+(100*change/previous.c).toFixed(2)+'%)'))
+ }
+ $('legend').append(node('span','　開收差 '+signed(cur.c-cur.o)))
  for(const kind of marks[selected]){
    if(kind[0]!=='P')continue
    const tag=node('b',kind==='P'?'　△ 多方攻擊、價格未跟上':'　▽ 空方攻擊、價格未跟上')

@@ -17,7 +17,7 @@ for(const n of [1,3,5,7,15,30,60,121,840]){
  assert.equal(bars.reduce((a,b)=>a+b.volume,0),rows.reduce((a,b)=>a+b.volume,0))
 }
 night[2].iv=null
-assert.deepEqual(aggregate(night,3)[0],{...night[2],stamp:night[0].stamp,end:night[2].stamp,o:2,l:0,h:7,c:5,volume:6,iv:null})
+assert.deepEqual(aggregate(night,3)[0],{...night[2],stamp:night[0].stamp,end:night[2].stamp,o:2,l:0,h:7,c:5,volume:6,iv:null,attack:[null,null]})
 assert.equal(aggregate(night.slice(1),3)[0].stamp,night[3].stamp)
 assert.equal(aggregate(day.filter((_,i)=>i!==1),3).length,99)
 assert.equal(aggregate([...day.slice(0,2),day[1],...day.slice(3)],3).length,99)
@@ -27,33 +27,44 @@ console.log('TX chart aggregation OK')
 const {bandIndex,setup}=new Function(script.slice(script.indexOf('function bandIndex('),script.indexOf('const hiddenPanes'))+';return {bandIndex,setup}')()
 assert.deepEqual([null,undefined,0,2000,-2000,2001,-2001,4000,-4000,4001,-4001].map(bandIndex),
  [-1,-1,-1,-1,-1,0,1,0,1,2,3])
+const inputs=day.slice(0,3).map((r,i)=>({...r,attack:[[210,90],[280,130],[170,170]][i],
+ direction:[i,2,3],orders:[i,4,5],money:[i,6,7,8],flow:i}))
+const merged=aggregate(inputs,3)[0]
+assert.deepEqual(merged.attack,[660,390])
+for(const key of ['direction','orders','money','flow'])assert.deepEqual(merged[key],inputs[2][key])
+assert.deepEqual(setup(merged,null,220,200),['A','P'])
+assert.deepEqual(aggregate(inputs,1)[2].attack,[170,170])
+inputs[1].attack[0]=null
+const incomplete=aggregate(inputs,3)[0]
+assert.deepEqual(incomplete.attack,[null,390])
+assert.deepEqual(setup(incomplete,null,220,200),[])
 for(const sign of [1,-1]){
  const r={session:'day',stamp:180000,end:300000,orders:[0,0,sign]}
  const prev={session:'day',stamp:0,end:120000,orders:[0,0,0]}
- const minutes=new Map([3,4,5].map(i=>[i*60000,{attack:[10+(i===5?-1:2)*sign,10]}]))
+ r.attack=[30+3*sign,30]
  const a=sign>0?'A':'AN',b=sign>0?'B':'BN'
  const lag=sign>0?'P':'PN'
  for(const [points,max,match] of [[5,5,true],[6,5,false],[0,5,true],[0,-1,false],[-1,-1,true]]){
    const bar={...r,o:100,c:100+sign*points}
-   assert.deepEqual(setup(bar,undefined,minutes,3,1,max),match?[a,lag]:[a])
-   assert.deepEqual(setup(bar,undefined,minutes,4,1,max),[])
+   assert.deepEqual(setup(bar,undefined,3,1,max),match?[a,lag]:[a])
+   assert.deepEqual(setup(bar,undefined,4,1,max),[])
  }
  for(const direction of [null,[0,-sign,0],[0,0,1500],[0,-sign,3000],[0,sign,-5000]]){
-   assert.deepEqual(setup({...r,direction},prev,minutes,0,0),[a,b])
+   assert.deepEqual(setup({...r,direction},prev,0,0),[a,b])
  }
- assert.deepEqual(setup({...r,session:'night'},prev,minutes,0,0),[])
- assert.deepEqual(setup(r,prev,minutes,3,1),[a,b])
- assert.deepEqual(setup(r,prev,minutes,4,1),[b])
- assert.deepEqual(setup(r,prev,minutes,3,2),[a])
- assert.deepEqual(setup(r,prev,minutes,220,200),[])
- assert.deepEqual(setup(r,undefined,minutes,0,0),[a])
- assert.deepEqual(setup(r,{...prev,end:0},minutes,0,0),[a])
- assert.deepEqual(setup(r,{...prev,orders:null},minutes,0,0),[a])
- minutes.get(180000).attack=[10-5*sign,10]
- assert.deepEqual(setup(r,prev,minutes,0,0),[sign>0?'AN':'A',b])
- minutes.get(240000).attack=[null,10]
- assert.deepEqual(setup(r,prev,minutes,0,0),[b])
- assert.deepEqual(setup({...r,orders:prev.orders},prev,minutes,0,0),[])
+ assert.deepEqual(setup({...r,session:'night'},prev,0,0),[])
+ assert.deepEqual(setup(r,prev,3,1),[a,b])
+ assert.deepEqual(setup(r,prev,4,1),[b])
+ assert.deepEqual(setup(r,prev,3,2),[a])
+ assert.deepEqual(setup(r,prev,220,200),[])
+ assert.deepEqual(setup(r,undefined,0,0),[a])
+ assert.deepEqual(setup(r,{...prev,end:0},0,0),[a])
+ assert.deepEqual(setup(r,{...prev,orders:null},0,0),[a])
+ r.attack=[30-4*sign,30]
+ assert.deepEqual(setup(r,prev,0,0),[sign>0?'AN':'A',b])
+ r.attack=[null,30]
+ assert.deepEqual(setup(r,prev,0,0),[b])
+ assert.deepEqual(setup({...r,orders:prev.orders},prev,0,0),[])
 }
 assert.ok(!html.includes('id="tip"'))
 console.log('TX chart markers OK')
