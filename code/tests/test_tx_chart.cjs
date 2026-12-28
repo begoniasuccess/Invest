@@ -91,7 +91,7 @@ console.log('TX chart layout OK')
 
 const drawSetup=new Function(script.slice(script.indexOf('function drawSetup('),script.indexOf('function draw('))+';return drawSetup')()
 for(const width of [1,1.86,4,12]){
- const radius=Math.min(width/2,2)
+ const radius=Math.min(width/2,4)
  const points=[]
  const ctx={beginPath(){},fill(){},arc(x,y,r){points.push([x,y,r])},
    moveTo(x,y){points.push([x,y])},lineTo(x,y){points.push([x,y])}}
@@ -103,3 +103,20 @@ for(const width of [1,1.86,4,12]){
  assert.deepEqual(points[2],[30,17])
 }
 console.log('TX setup marker geometry OK')
+
+const zoomWindow=new Function(script.slice(script.indexOf('function zoomWindow('),script.indexOf('function zoom('))+';return zoomWindow')()
+for(const scale of [.67,.8,1.25,1.5]){
+ for(const index of [0,35,99]){
+  const z=zoomWindow(380,280,100,scale,index)
+  assert.equal(z.offset+z.index,280+index)
+  assert.ok(z.index>=0&&z.index<z.size&&z.offset>=0&&z.offset+z.size<=380)
+ }
+}
+assert.equal(zoomWindow(380,0,10,.67,0).size,8)
+assert.equal(zoomWindow(380,0,350,1.5,0).size,380)
+const chooseDay=new Function(script.slice(script.indexOf('function chooseDay('),script.indexOf('function rememberView('))+';return chooseDay')()
+const days=['23','22','21'].map(trade_date=>({trade_date}))
+assert.equal(chooseDay(days,'','21','22'),'21')
+assert.equal(chooseDay(days,'',null,'22'),'22')
+assert.equal(chooseDay(days,'',null,'20'),'23')
+console.log('TX zoom and date preference OK')
