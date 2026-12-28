@@ -264,10 +264,10 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <small id="setupStatus"></small>
   </div>
   <details><summary>3 分 K 標記說明</summary><small>圓點看三分鐘的多方攻擊合計減空方攻擊合計。菱形看棒末市場掛單與日盤前一根連續 3 分 K 的差。紅色為正、綠色為負，差值為零或資料不足時略過該項。兩者獨立判定，不限主散方向、大戶方向或價格漲跌。同棒重疊時，圓點靠近 K 棒，菱形排在上方。</small></details>
-  <div class="flex" id="divergences"><b>金流背離 · 5 分 K</b><small id="divStatus"></small></div>
-  <details><summary>背離判定與研究篩選</summary>
-   <div class="flex"><label><input type="checkbox" id="studyOnly">只看上次研究取樣的事件</label></div>
-   <small>三角形比較全市場與主力各自的「買權減賣權」。空心圓只比較同一種權利的總和與主力。兩者一正一負才算背離。日夜盤分開，僅標記新出現或方向對調的棒，零值不算背離。研究篩選會讓綜合、買權、賣權各自間隔至少 30 分鐘，並排除收盤前不足 30 分鐘的事件。</small>
+  <div class="flex" id="divergences"><b>選擇權金流背離 · 日夜盤 3 分 K</b><small id="divStatus"></small></div>
+  <details><summary>背離符號與篩選</summary>
+   <div class="flex"><label><input type="checkbox" id="studyOnly">只看間隔至少 30 分鐘且距收盤至少 30 分鐘的事件</label></div>
+   <small>每根 3 分 K 取棒末金流。▲ 表示全市場的「買權減賣權」為負、主力為正，▼ 則相反。藍色 ○ 表示買權總和與買權主力一正一負，棕色 ○ 表示賣權總和與賣權主力一正一負。日夜盤分開比較，只標記背離開始或方向對調的那根，零值不算背離。30 分鐘篩選分別套用於綜合、買權和賣權。</small>
   </details>
  </div>
  <div class="toolPanel" id="auditPanel" hidden>
@@ -866,7 +866,7 @@ function setup(r,prev,minutes){
  return signals
 }
 const divTypes=[
- ['▲','市場空、主力多','#883ac4'],['▼','市場多、主力空','#df6500'],
+ ['▲','市場負、主力正','#883ac4'],['▼','市場正、主力負','#df6500'],
  ['○','買權背離','#125ae2'],['○','賣權背離','#85441e']
 ]
 function opposite(a,b){
@@ -881,18 +881,19 @@ function flowSigns(money){
 }
 // Detect before viewport slicing so zooming cannot create a new onset.
 function markDivergences(bars){
+ const barMs=3*60000,windowMs=30*60000
  let previous,last
  bars.forEach((r,i)=>{
    const prev=bars[i-1],signs=flowSigns(r.money)
    r.divs=[];r.studyDivs=[]
    if(!prev||prev.session!==r.session)last=[-Infinity,-Infinity,-Infinity]
-   else if(r.stamp-prev.stamp===300000){
+   else if(r.stamp-prev.stamp===barMs){
      signs.forEach((sign,k)=>{
        if(!sign||previous[k]===null||sign===previous[k])return
        const type=k===0?(sign>0?0:1):k+1
        r.divs.push(type)
-       const end=bars[i+6]
-       if(r.stamp-last[k]>=1800000&&end?.session===r.session&&end.stamp-r.stamp===1800000){
+       const end=bars[i+windowMs/barMs]
+       if(r.stamp-last[k]>=windowMs&&end?.session===r.session&&end.stamp-r.stamp===windowMs){
          r.studyDivs.push(type)
          last[k]=r.stamp
        }
@@ -1036,8 +1037,8 @@ $('controls').onchange=()=>{saveLayout();draw()}
 function filter(start){
  const rows=all.filter(r=>session==='all'||r.session===session)
  filtered=aggregate(rows,period)
- if(period===5)markDivergences(filtered)
  if(period===3){
+   markDivergences(filtered)
    const minutes=new Map(rows.map(r=>[r.stamp,r]))
    filtered.forEach((r,i)=>r.setup=setup(r,filtered[i-1],minutes))
  }
@@ -1118,9 +1119,9 @@ function drawDivergences(ctx,types,x,edge,radius){
 function draw(){
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
  const hasMoney=groups.some(([,k])=>k==='money')
- const enabled=hasMoney&&period===5
+ const enabled=hasMoney&&period===3
  for(const check of [...divChecks,$('studyOnly')])check.disabled=!enabled
- $('divStatus').textContent=!hasMoney?'當日無金流附圖':!enabled?'請切換至 5 分 K':$('studyOnly').checked?'研究篩選中':''
+ $('divStatus').textContent=!hasMoney?'當日無金流附圖':!enabled?'請切換至 3 分 K':$('studyOnly').checked?'30 分鐘篩選中':''
  const field=$('studyOnly').checked?'studyDivs':'divs'
  const events=view.map(r=>enabled?r[field].filter(type=>divChecks[type].checked):[])
  const radius=Math.max(1,Math.min(4,(canvas.clientWidth-77)/Math.max(1,view.length)*.4))
@@ -1167,14 +1168,14 @@ function draw(){
  if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,bottom,'#718798');ctx.setLineDash([])}
  })
  if(price){
- const headroom=Math.max(research?25:18,moneySpace+3)
+ const headroom=Math.max(18,(research?25:0)+moneySpace+3)
  const y=scale(view.flatMap(r=>[r.l,r.h]),headroom,price-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
  view.forEach((r,i)=>{
  let color=r.c>=r.o?'#ce4b42':'#00836d',width=bodyWidth
  line(x(i),y(r.h),x(i),y(r.l),color)
  ctx.fillStyle=color;ctx.fillRect(x(i)-width/2,y(Math.max(r.o,r.c)),width,Math.max(1,Math.abs(y(r.o)-y(r.c))))
  ctx.fillStyle=color+'77';ctx.fillRect(x(i)-width/2,price-5,width,-25*r.volume/vol)
- if(events[i].length)drawDivergences(ctx,events[i],x(i),y(r.h),radius)
+ if(events[i].length)drawDivergences(ctx,events[i],x(i),y(r.h)-marks[i].length*(Math.min(width,8)*1.3+2),radius)
  marks[i].forEach((kind,j)=>drawSetup(ctx,kind,x(i),y(r.h)-j*(Math.min(width,8)+2),width))
  })
  }

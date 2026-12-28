@@ -160,7 +160,7 @@ assert.equal(seriesColor(plots.flow[0],0),plots.flow[0][1])
 console.log('TX indicator guide OK')
 
 const markDivergences=new Function(script.slice(script.indexOf('function opposite('),script.indexOf('function showTool('))+';return markDivergences')()
-const sample=Array.from({length:16},(_,i)=>({session:'day',stamp:i*300000,money:[2,1,2,1]}))
+const sample=Array.from({length:22},(_,i)=>({session:'day',stamp:i*180000,money:[2,1,2,1]}))
 sample[1].money=sample[2].money=[-3,2,2,-3]
 sample[3].money=[3,-2,-2,3]
 sample[4].money=[null,-2,2,3]
@@ -168,7 +168,7 @@ sample[5].money=[-3,2,2,-3]
 sample[7].money=[-3,2,2,-3]
 sample[8].money=[1,2,3,2]
 sample[9].money=[2,1,1,2]
-sample[13].money=[-3,2,2,-3]
+sample[11].money=sample[13].money=[-3,2,2,-3]
 markDivergences(sample)
 assert.deepEqual(sample[0].divs,[])
 assert.deepEqual(sample[1].studyDivs,[0,2,3])
@@ -176,7 +176,8 @@ assert.deepEqual(sample[2].divs,[])
 assert.deepEqual(sample[3].divs,[1,2,3])
 assert.deepEqual(sample[3].studyDivs,[])
 assert.deepEqual(sample[5].divs,[3])
-assert.deepEqual(sample[7].studyDivs,[0,2,3])
+assert.deepEqual(sample[7].studyDivs,[])
+assert.deepEqual(sample[11].studyDivs,[0,2,3])
 assert.deepEqual(sample[8].divs,[])
 assert.deepEqual(sample[9].divs,[1])
 assert.deepEqual(sample[13].divs,[0,2,3])
@@ -187,4 +188,10 @@ markDivergences(sample)
 assert.deepEqual(sample[1].divs,[])
 assert.deepEqual(sample[2].divs,[])
 assert.deepEqual(sample[7].divs,[])
+const nightFlow=sample.slice(0,3).map((r,i)=>({...r,session:'night',stamp:i*180000}))
+markDivergences(nightFlow)
+assert.deepEqual(nightFlow[1].divs,[0,2,3])
+nightFlow[1].stamp=300000
+markDivergences(nightFlow)
+assert.deepEqual(nightFlow[1].divs,[])
 console.log('TX flow divergence OK')
