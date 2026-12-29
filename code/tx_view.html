@@ -30,6 +30,11 @@ button:disabled{opacity:.4;cursor:default}
 #controls{font-size:13px}
 #controls label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 #plot{position:relative}
+#levelManager{margin:5px 0;font-size:13px;color:#32566b}
+#levelManager summary{cursor:pointer;width:fit-content;font-weight:600}
+#levelList form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:5px 0}
+#levelList input{width:130px;margin-left:8px}
+#levelList button:last-child{color:#ab3939}
 #levelButton{position:absolute;right:65px;transform:translateY(-50%);width:22px;min-height:0;height:22px;padding:0;background:#203548;color:white;border:0;border-radius:4px 0 0 4px;font:16px/22px Arial}
 #levelButton span{position:absolute;left:100%;top:0;height:100%;background:inherit;width:65px;font:12px/22px system-ui;pointer-events:none;box-shadow:inset 1px 0 #ffffff38}
 .grip{position:absolute;right:0;cursor:ns-resize;touch-action:none;user-select:none}
@@ -365,6 +370,9 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <p id="warning" role="status"></p>
 <div id="auditAlert" role="status" hidden></div>
 <div id="tradeLog" aria-label="金星模擬交易時間軸"></div>
+<details id="levelManager"><summary>編輯水平線（<span id="levelCount">0</span>）</summary>
+<small>僅列出當日手動畫的線，重新整理網頁後清除。主散方向的 ±2,000、±4,000 虛線為固定參考線。</small>
+<div id="levelList"></div></details>
 <div id="legend"></div>
 <div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="grips"></div><button id="levelButton" hidden></button></div>
 <input id="range" type="range" aria-label="移動時間範圍" min="0" value="0" hidden>
@@ -914,6 +922,7 @@ async function loadDay(){
  $('warning').textContent=warnings.length?'整個交易日：'+warnings.join('　'):''
  $('error').textContent=''
  loadedDay=day
+ renderLevelList()
  const restore=lastView.day===day&&lastView.period===period&&lastView.session===session
  zoomBars=restore&&Number.isInteger(lastView.zoomBars)&&lastView.zoomBars>0?lastView.zoomBars:0
  filter(restore&&Number.isInteger(lastView.start)?lastView.start:undefined)
@@ -1509,8 +1518,7 @@ function drawLevels(axes,right){
      levelButton.title=remove?'移除水平線':'新增水平線'
      levelButton.replaceChildren(remove?'−':'+',node('span',fmt(value)))
      levelButton.onclick=()=>{
-       levels.set(id,remove?lines.filter(v=>v!==value):[...lines,value])
-       draw()
+       updateLevels(id,remove?lines.filter(v=>v!==value):[...lines,value])
      }
    }
    ctx.restore()
@@ -1522,6 +1530,45 @@ function closeLabel(value,low,high,review){
  return '昨收 '+fmt(value)+arrow+(review?' · 待核對':'')
 }
 let left,step
+function updateLevels(id,lines){
+ levels.set(id,lines)
+ renderLevelList()
+ draw()
+}
+function renderLevelList(){
+ const list=$('levelList')
+ list.replaceChildren()
+ let count=0
+ for(const [name,key] of [['主圖','price'],...allGroups]){
+   const id=loadedDay+'/'+key,lines=levels.get(id)||[]
+   for(const value of lines){
+     count++
+     const row=node('form',''),label=node('label',name),input=node('input','')
+     input.type='number';input.required=true;input.step=key==='price'?'1':'any'
+     input.value=value
+     input.oninput=()=>input.setCustomValidity('')
+     label.append(input)
+     const save=node('button','儲存'),del=node('button','刪除')
+     del.type='button'
+     del.setAttribute('aria-label','刪除'+name+'水平線 '+fmt(value))
+     del.onclick=()=>updateLevels(id,lines.filter(v=>v!==value))
+     row.onsubmit=e=>{
+       e.preventDefault()
+       const next=input.valueAsNumber
+       if(next!==value&&lines.includes(next)){
+         input.setCustomValidity('這個數值已有水平線')
+         input.reportValidity()
+         return
+       }
+       updateLevels(id,lines.map(v=>v===value?next:v))
+     }
+     row.append(label,save,del)
+     list.append(row)
+   }
+ }
+ $('levelCount').textContent=count
+}
+const directionGuides=[-4000,-2000,2000,4000]
 function setupApplies(kind,key){
  if(kind==='C2')return key==='attack'||key==='orders'
  return (['A','P','G'].includes(kind?.[0])&&key==='attack')||(kind?.[0]==='B'&&key==='orders')
@@ -1764,7 +1811,7 @@ function draw(){
  if(high===low){high+=1;low-=1}
  let y=v=>top+height*(high-v)/(high-low)
  axes.push({key,top,height,low,high,y})
- for(let n of [high,low])text(compact.format(n),w-59,y(n)+4)
+ if(key!=='direction')for(let n of [high,low])text(compact.format(n),w-59,y(n)+4)
  return y
  }
  view.forEach((r,i)=>{
@@ -1826,11 +1873,24 @@ function draw(){
  if(layers)localMarks.forEach((list,i)=>list.forEach((kind,j)=>{
    drawSetup(ctx,kind,x(i),plotTop-j*9,bodyWidth)
  }))
+ if(k==='direction')nums.push(...directionGuides)
  const project=scale(k,count?[0,...nums]:nums,plotTop,base-plotTop)
+ if(k==='direction'){
+   ctx.save()
+   ctx.font='10px system-ui'
+   ctx.setLineDash([4,4])
+   for(const v of directionGuides){
+     const y=project(v)
+     line(left,y,w-65,y,'#657c9399')
+     if(Math.abs(v)===4000||Math.abs(y-project(0))>=11)
+       text(fmt(v),w-59,y+3)
+   }
+   ctx.restore()
+ }
  if(count){
    const zero=project(0)
    line(left,zero,w-65,zero,'#8896a8')
-   if(zero>plotTop+12&&zero<base-12)text('0',w-59,zero+4)
+   if(zero>plotTop+12&&zero<base-12&&(k!=='direction'||Math.abs(zero-project(2000))>=11))text('0',w-59,zero+4)
  }
  styles.forEach(([type,ink],a)=>{
    let segmentLeft

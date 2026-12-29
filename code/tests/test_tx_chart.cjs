@@ -10,17 +10,19 @@ const night=minutes('2026-12-18T15:00:00+08:00',840,'night')
 const day=minutes('2026-12-21T08:45:00+08:00',300,'day')
 const rows=night.concat(day)
 {
- const button={},plot={}
+ const button={},plot={},list={replaceChildren(){this.rows=[]},append(row){this.rows.push(row)}}
  const clock=t=>new Date(t+28800000).toISOString().slice(0,16).replace('T',' ')
  const ctx={save(){},restore(){},setLineDash(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fillRect(){},fillText(){}}
  const test=new Function('clock','$','ctx',`
- const node=(tag,value)=>value,fmt=String,left=0
+ const node=(tag,value)=>tag==='span'?value:{append(...items){this.items=items},setAttribute(){}},fmt=String,left=0
+ const allGroups=[['主散方向','direction']]
  let loadedDay='Monday'
  ${script.slice(script.indexOf('function previousSession('),script.indexOf('let left,step'))}
+ ${script.slice(script.indexOf('function updateLevels('),script.indexOf('function setupApplies('))}
  const axis={key:'price',low:100,high:200,top:10,height:100,y:v=>210-v}
  function draw(){drawLevels([axis],500)}
- return {sessionClose,closeLabel,levelAt,levels,move(y){hoverY=y;draw()},switchDay(d){loadedDay=d;draw()}}
- `)(clock,id=>id==='plot'?plot:button,ctx)
+ return {sessionClose,closeLabel,levelAt,levels,directionGuides,updateLevels,move(y){hoverY=y;draw()},switchDay(d){loadedDay=d;renderLevelList();draw()}}
+ `)(clock,id=>id==='plot'?plot:id==='levelList'?list:button,ctx)
  const friday=minutes('2026-12-18T08:45:00+08:00',300,'day')
  assert.equal(test.sessionClose(rows,friday,'2026-12-18'),friday.at(-1).c)
  assert.equal(test.sessionClose(rows,friday.slice(0,-1),'2026-12-18'),null)
@@ -42,6 +44,15 @@ const rows=night.concat(day)
  test.move(62)
  button.onclick()
  assert.deepEqual(test.levels.get('Monday/price'),[])
+ test.updateLevels('Monday/direction',[125])
+ assert.equal(list.rows.length,1)
+ const form=list.rows[0]
+ form.items[0].items[0].valueAsNumber=-350
+ form.onsubmit({preventDefault(){}})
+ assert.deepEqual(test.levels.get('Monday/direction'),[-350])
+ list.rows[0].items[2].onclick()
+ assert.equal(list.rows.length,0)
+ assert.deepEqual(test.directionGuides,[-4000,-2000,2000,4000])
 }
 for(const n of [1,3,5,7,15,30,60,121,840]){
  const bars=aggregate(rows,n)
