@@ -247,6 +247,27 @@ assert.equal(seriesColor(plots.flow[0],0),plots.flow[0][1])
 console.log('TX indicator guide OK')
 
 const markDivergences=new Function(script.slice(script.indexOf('function opposite('),script.indexOf('function showTool('))+';return markDivergences')()
+{
+ const {matchesDay,dayMarkers}=new Function('markDivergences','bandIndex','setup','goldSignal','goldTrade',
+   script.slice(script.indexOf('function matchesDay('),script.indexOf('function stopFinding('))+
+   ';return {matchesDay,dayMarkers}')(markDivergences,bandIndex,setup,goldSignal,goldTrade)
+ const limits={attackMin:220,orderMin:200,moveMax:5}
+ const bars=aggregate(day.slice(0,6),3)
+ bars[0].attack=[220,0]
+ bars[0].money=[2,1,2,1]
+ bars[1].attack=[0,230]
+ bars[1].direction=[0,0,-4001]
+ bars[1].money=[-3,2,2,-3]
+ const found=dayMarkers(bars,day,[],limits,false,false)
+ assert(matchesDay(found,{ids:['setupA','setupAN','band3','flow0'],mode:'all'}))
+ assert(matchesDay(found,{ids:['setupA','setupG'],mode:'any'}))
+ assert(!matchesDay(found,{ids:['setupA','setupG'],mode:'all'}))
+ assert(!matchesDay(found,{ids:[],mode:'all'}))
+ assert(!dayMarkers(bars,day,[],limits,true,false).has('flow0'))
+ assert(!dayMarkers(bars,day,[],limits,false,true).has('flow0'))
+ assert(!dayMarkers(bars,day,[],{...limits,attackMin:221},false,false).has('setupA'))
+ console.log('TX marker day search OK')
+}
 const sample=Array.from({length:22},(_,i)=>({session:'day',stamp:i*180000,money:[2,1,2,1]}))
 sample[1].money=sample[2].money=[-3,2,2,-3]
 sample[3].money=[3,-2,-2,3]

@@ -30,6 +30,12 @@ button:disabled{opacity:.4;cursor:default}
 #controls{font-size:13px}
 #controls label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 #plot{position:relative}
+#dateFilter{background:#f4f8fa;border:1px solid #dbe6ec;border-radius:8px;padding:10px 14px;font-size:13px}
+#dateChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:10px 0}
+#dateChoices label{display:flex;align-items:center;gap:6px;cursor:pointer}
+#dateChoices input{min-height:0;accent-color:#116d68}
+#dateStatus{color:#116d68;font-size:13px}
+#dateToggle[aria-expanded=true],#findDays{background:#126b64;color:white}
 #levelManager{margin:5px 0;font-size:13px;color:#32566b}
 #levelManager summary{cursor:pointer;width:fit-content;font-weight:600}
 #levelList form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:5px 0}
@@ -270,9 +276,21 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
   <select id="day" aria-label="已入庫交易日"></select>
   <button id="newer" aria-label="下一交易日" title="下一交易日">›</button>
   <button id="latest" title="最新入庫日">最新</button>
+ <button id="dateToggle" aria-controls="dateFilter" aria-expanded="false">按標記找日期</button>
+ <button id="allDays" hidden>全部日期</button>
+ <button id="cancelFind" hidden>取消查找</button>
  </div>
  <nav id="sessions" aria-label="盤別" class="segments"><button class="active" data-s="all">全日</button><button data-s="night">夜盤</button><button data-s="day">日盤</button></nav>
  <div id="chartRefresh" class="toolset push"></div>
+</div>
+<div id="dateStatus" role="status"></div>
+<div id="dateFilter" hidden>
+ <div class="flex"><b>查找有標記的交易日</b>
+ <select id="dateMode" aria-label="標記符合方式"><option value="any">任一符合</option><option value="all">同日全部符合</option></select>
+ <button id="copyMarks">沿用已勾選標記</button><button id="clearMarks">清空勾選</button></div>
+ <div id="dateChoices"></div>
+ <div class="flex"><button id="findDays">查找日期</button>
+ <small>按全日 3 分 K 和目前的條件門檻查找。不同標記可在同日不同時間出現。第一階段資料不含金流。</small></div>
 </div>
 <div class="toolbar periodRow">
  <span class="caption">週期</span>
@@ -859,22 +877,42 @@ function syncDayLink(day){
    }
  }catch{}
 }
+function dayOptions(rows,preferred){
+ const day=$('day')
+ day.replaceChildren(...rows.map(r=>new Option(r.trade_date+(r.core?' · 第一階段':''),r.trade_date)))
+ if(rows.length)day.value=chooseDay(rows,preferred)
+ const ix=day.selectedIndex
+ $('newer').disabled=ix<=0
+ $('older').disabled=ix<0||ix===rows.length-1
+ $('latest').disabled=!rows.length
+}
 async function chartRefresh(){
+ const active=dateSearch
+ stopFinding()
+ $('dateStatus').textContent=''
+ $('dateToggle').disabled=$('findDays').disabled=$('refresh').disabled=true
+ $('allDays').hidden=true
+ dayIndex.clear()
  try{
   dates=await api('./chart-days')
   const old=chooseDay(dates,$('day').value,params.get('day'),lastView.day)
-  $('day').replaceChildren(...dates.map(r=>new Option(r.trade_date+(r.core?' · 第一階段':''),r.trade_date)))
+  if(!active||!dates.length)dayOptions(dates,old)
   $('sync').textContent='檢視更新 '+clock(Date.now())
   if(!dates.length){$('error').textContent='尚無已入庫的分鐘資料';return}
-  if(dates.some(r=>r.trade_date===old))$('day').value=old
-  await loadDay()
+  if(active&&dateSearch===active)await findDays(active)
+  else await loadDay()
  }catch{fail()}
+ finally{
+   $('dateToggle').disabled=$('findDays').disabled=$('refresh').disabled=false
+   $('allDays').hidden=!dateSearch
+ }
 }
 async function loadDay(){
  const id=++seq,day=$('day').value
  if(!day)return
  try{
- const core=dates.find(r=>r.trade_date===day)?.core
+ const ix=dates.findIndex(r=>r.trade_date===day)
+ const core=dates[ix].core
  const data=await api('./minute?day='+day+(core?'&core=true':''))
  if(id!==seq)return
  let prior=[]
@@ -895,8 +933,8 @@ async function loadDay(){
  priorDay=prior
  all=data
  groups=core?allGroups.slice(0,3):allGroups
- const ix=$('day').selectedIndex
- $('newer').disabled=ix<=0;$('older').disabled=ix===dates.length-1
+ const pos=$('day').selectedIndex
+ $('newer').disabled=pos<=0;$('older').disabled=pos===$('day').options.length-1
  const count=s=>all.filter(r=>r.session===s).length
  $('counts').textContent='1 分 K　夜盤 '+count('night')+'　日盤 '+count('day')+'　合計 '+fmt(all.length)+' 筆'
  const warnings=[]
@@ -1398,6 +1436,126 @@ function initMarkers(){
    applyMarkers('focus')
  }else updateMarkerPanel()
 }
+const dayIndex=new Map()
+let dateSearch=null,scanId=0,indexSettings=''
+function markerOn(check){
+ return Boolean(check?.checked||dateSearch?.ids.includes(check?.id))
+}
+function matchesDay(found,{ids,mode}){
+ return ids.length>0&&(mode==='all'?ids.every(id=>found.has(id)):ids.some(id=>found.has(id)))
+}
+function dayMarkers(bars,minutes,history,limits,study,core){
+ const found=new Set()
+ if(!core)markDivergences(bars)
+ bars.forEach((bar,i)=>{
+   const band=bandIndex(bar.direction?.[2])
+   if(band>=0)found.add('band'+band)
+   for(const key of setup(bar,bars[i-1],limits.attackMin,limits.orderMin,limits.moveMax))found.add('setup'+key)
+   if(goldSignal(bars,i))found.add('setupG')
+   if(!core)for(const type of bar[study?'studyDivs':'divs'])found.add('flow'+type)
+ })
+ if(found.has('setupG'))for(const event of goldTrade(bars,minutes,history)||[])
+   found.add(event.key==='C2'?'setupC2':'sim'+event.key)
+ return found
+}
+function stopFinding(){
+ scanId++
+ $('cancelFind').hidden=true
+ $('findDays').disabled=false
+}
+function resetDates(message=''){
+ stopFinding()
+ dateSearch=null
+ $('dateStatus').textContent=message
+ $('allDays').hidden=true
+ $('latest').title='最新入庫日'
+ dayOptions(dates,$('day').value)
+ draw()
+}
+function searchSettings(){
+ return JSON.stringify([readMarkers().thresholds,$('studyOnly').checked])
+}
+async function findDays(query){
+ if(!dates.length||!query.ids.length)return
+ const token=++scanId
+ const settings=searchSettings(),[limits,study]=JSON.parse(settings)
+ if(settings!==indexSettings){dayIndex.clear();indexSettings=settings}
+ $('findDays').disabled=true
+ $('cancelFind').hidden=false
+ const status=$('dateStatus')
+ let history=[]
+ try{
+   // Oldest first: the simulation needs the last eligible session, even if it isn't a match.
+   const days=dates.slice().reverse()
+   for(let i=0;i<days.length;i+=3){
+     status.textContent='查找中 '+i+' / '+days.length+' 日'
+     const batch=days.slice(i,i+3)
+     const data=await Promise.all(batch.map(r=>dayIndex.has(r.trade_date)?null:
+       api('./minute?day='+r.trade_date+(r.core?'&core=true':''))))
+     if(token!==scanId)return
+     for(const [j,r] of batch.entries()){
+       if(data[j]){
+         const bars=aggregate(data[j],3)
+         const found=dayMarkers(bars,data[j],history,limits,study,r.core)
+         const tail=bars.filter(b=>b.session==='day').slice(-14).map(({stamp,end,o,h,l,c})=>({stamp,end,o,h,l,c}))
+         dayIndex.set(r.trade_date,{found,tail})
+       }
+       if(r.grade!=='review')history=dayIndex.get(r.trade_date).tail
+     }
+   }
+   const hits=dates.filter(r=>matchesDay(dayIndex.get(r.trade_date).found,query))
+   if(!hits.length){
+     resetDates('沒有符合的交易日，已顯示全部日期。')
+     await loadDay()
+     return
+   }
+   dateSearch=query
+   dayOptions(hits,$('day').value)
+   $('allDays').hidden=false
+   $('latest').title='最新符合日'
+   status.textContent='全日 3 分 K · '+hits.length+' / '+dates.length+' 日 · '+query.ids.map(id=>$(id).closest('label').textContent.trim()).join(query.mode==='all'?' 且 ':' 或 ')
+   session='all'
+   for(const b of $('sessions').children)b.classList.toggle('active',b.dataset.s===session)
+   $('span').value='0'
+   zoomBars=0
+   setPeriod(3)
+   $('dateFilter').hidden=true
+   $('dateToggle').setAttribute('aria-expanded','false')
+   await loadDay()
+ }catch{
+   if(token!==scanId)return
+   resetDates('部分日期讀取失敗，未套用篩選。請重新查找。')
+   await loadDay()
+ }finally{if(token===scanId)stopFinding()}
+}
+function initDateSearch(){
+ const choices=[]
+ for(const [prefix,title] of [['setup','攻擊、掛單與訊號'],['sim','金星模擬交易'],['flow','金流背離'],['band','主散方向底色']]){
+   const group=node('div','')
+   group.append(node('b',title))
+   for(const check of markerChecks.filter(c=>c.id.startsWith(prefix))){
+     const label=node('label',''),input=node('input','')
+     input.type='checkbox';input.value=check.id;input.checked=check.id==='setupG'
+     label.append(input,check.closest('label').textContent.trim())
+     group.append(label);choices.push(input)
+   }
+   $('dateChoices').append(group)
+ }
+ $('dateToggle').onclick=()=>{
+   const panel=$('dateFilter')
+   panel.hidden=!panel.hidden
+   $('dateToggle').setAttribute('aria-expanded',String(!panel.hidden))
+ }
+ $('copyMarks').onclick=()=>choices.forEach(c=>c.checked=$(c.value).checked)
+ $('clearMarks').onclick=()=>choices.forEach(c=>c.checked=false)
+ $('findDays').onclick=()=>{
+   const ids=choices.filter(c=>c.checked).map(c=>c.value)
+   if(!ids.length){choices[0].focus();choices[0].setCustomValidity('請至少勾選一個標記');choices[0].reportValidity();choices[0].setCustomValidity('');return}
+   findDays({ids,mode:$('dateMode').value})
+ }
+ $('cancelFind').onclick=()=>{resetDates('已取消查找，顯示全部日期。');loadDay()}
+ $('allDays').onclick=()=>resetDates()
+}
 let tradeEvents=[]
 function refreshSetups(){
  const a=$('attackMin').valueAsNumber,b=$('orderMin').valueAsNumber,limit=$('moveMax').valueAsNumber
@@ -1637,7 +1795,7 @@ function drawDivergences(ctx,types,x,edge,radius){
 function renderTradeLog(research){
  const host=$('tradeLog')
  for(const k of tradeKeys)$('sim'+k).disabled=!research
- const events=research?tradeEvents.filter(e=>$(e.key==='C2'?'setupC2':'sim'+e.key).checked):[]
+ const events=research?tradeEvents.filter(e=>markerOn($(e.key==='C2'?'setupC2':'sim'+e.key))):[]
  const signature=events.map(e=>e.key+e.time+e.label+e.price+e.net).join('|')
  if(host.dataset.events!==signature){
    host.dataset.events=signature
@@ -1757,32 +1915,36 @@ function renderSignalReadout(rows,i,marks,flows,band,trades){
  }
 }
 function draw(){
+ if((dateSearch||!$('cancelFind').hidden)&&indexSettings!==searchSettings()){
+   resetDates('標記門檻已變更，請重新查找。')
+   return
+ }
  levelButton.hidden=true
  const axes=[]
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
  const hasMoney=groups.some(([,k])=>k==='money')
  const enabled=hasMoney&&period===3
- const needsDay=markerChecks.some(c=>c.checked&&/^(setup|sim)/.test(c.id))
- const needsFlow=divChecks.some(c=>c.checked)
+ const needsDay=markerChecks.some(c=>markerOn(c)&&/^(setup|sim)/.test(c.id))
+ const needsFlow=divChecks.some(markerOn)
  const notice=(needsDay||needsFlow)&&period!==3?'請切換至 3 分 K':needsDay&&session==='night'?'請切換至日盤或全日':needsFlow&&!hasMoney?'當日沒有選擇權金流資料':''
  if($('presetNotice').textContent!==notice)$('presetNotice').textContent=notice
  for(const check of [...divChecks,$('studyOnly')])check.disabled=!enabled
  $('divStatus').textContent=!hasMoney?'當日無金流附圖':!enabled?'請切換至 3 分 K':$('studyOnly').checked?'30 分鐘篩選中':''
  const field=$('studyOnly').checked?'studyDivs':'divs'
- const events=view.map(r=>enabled?r[field].filter(type=>divChecks[type].checked):[])
+ const events=view.map(r=>enabled?r[field].filter(type=>markerOn(divChecks[type])):[])
  const radius=Math.max(.75,Math.min(2.5,(canvas.clientWidth-77)/Math.max(1,view.length)*.28))
  // Reserve the same rows while panning, even when the densest event leaves view.
- const stack=enabled?Number(divChecks[0].checked||divChecks[1].checked)
-   +Number(divChecks[2].checked)+Number(divChecks[3].checked):0
+ const stack=enabled?Number(markerOn(divChecks[0])||markerOn(divChecks[1]))
+   +Number(markerOn(divChecks[2]))+Number(markerOn(divChecks[3])):0
  moneySpace=stack?Math.ceil(stack*(2*radius+2))+2:0
- attackSpace=period===3&&$('setupC2').checked&&filtered.some(b=>b.setup.includes('C2'))?18:0
+ attackSpace=period===3&&markerOn($('setupC2'))&&filtered.some(b=>b.setup.includes('C2'))?18:0
  const tradeMarks=renderTradeLog(period===3&&session!=='night')
  const price=hiddenPanes.has('price')?0:paneHeight('price')
  const bottom=visible.reduce((sum,[,k])=>sum+paneHeight(k),price)
  const w=canvas.clientWidth,h=bottom?bottom+24:60,dpr=window.devicePixelRatio||1
  const research=period===3&&session!=='night'
  for(const id of ['setupA','setupAN','setupB','setupBN','setupP','setupPN','setupG','setupC2'])$(id).disabled=!research
- const activeSetups=new Set(['A','AN','B','BN','P','PN','G','C2'].filter(k=>$('setup'+k).checked))
+ const activeSetups=new Set(['A','AN','B','BN','P','PN','G','C2'].filter(k=>markerOn($('setup'+k))))
  const dayBars=research?filtered.filter(r=>r.session==='day'):[]
  const hits=dayBars.filter(r=>r.setup.some(k=>activeSetups.has(k))).length
  $('setupStatus').textContent=research?'攻擊或掛單符合 '+hits+' / '+dayBars.length+' 根':'請切換至全日或日盤 3 分 K'
@@ -1817,7 +1979,7 @@ function draw(){
  view.forEach((r,i)=>{
  if(r.session==='night'){ctx.fillStyle='#f3f7fc';ctx.fillRect(left+i*step,0,step+.4,bottom)}
  const band=bandIndex(r.direction?.[2])
- if(bandHeight&&bandChecks[band]?.checked){
+ if(bandHeight&&markerOn(bandChecks[band])){
    ctx.fillStyle=bands[band][1];ctx.fillRect(left+i*step,0,step+.25,bandHeight)
  }
  if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,bottom,'#718798');ctx.setLineDash([])}
@@ -1946,7 +2108,7 @@ function draw(){
  $('legend').append(node('span','　開收差 '+signed(cur.c-cur.o)))
  const at=Number($('range').value)+selected
  const band=bandIndex(cur.direction?.[2])
- const enabledBand=bandHeight&&bandChecks[band]?.checked?band:-1
+ const enabledBand=bandHeight&&markerOn(bandChecks[band])?band:-1
  const trades=tradeEvents.filter(e=>e.bar===cur&&(e.key==='C2'?marks[selected].includes('C2'):tradeMarks.get(cur)?.includes(e)))
  renderSignalReadout(filtered,at,marks[selected],events[selected],enabledBand,trades)
  let table=document.createElement('table'),head=table.insertRow()
@@ -2018,6 +2180,7 @@ if(charts){
  try{const n=Number(localStorage.getItem('tx-chart-minutes'));if(Number.isInteger(n)&&n>=1&&n<=840)period=n}catch{}
  restoreLayout()
  initMarkers()
+ initDateSearch()
  for(const [name,key] of allGroups)$('guideSelect').add(new Option(name,key))
  $('guideSelect').onchange=e=>{e.stopPropagation();renderGuide()}
  $('toolTabs').onclick=e=>{
