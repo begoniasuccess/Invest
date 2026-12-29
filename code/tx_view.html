@@ -102,6 +102,22 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 .toolPanel{background:#f7fafc;border:1px solid #e1eaf0;padding:8px 12px;border-radius:8px;margin-bottom:8px}
 .toolPanel summary{cursor:pointer;color:#52697c}
 #controls input{min-height:0}
+#markPanel{padding:10px 12px}
+#markPanel .presetRow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#presetList{display:flex;flex-wrap:wrap;gap:5px}
+#presetList button{font-weight:600;padding:5px 10px;color:#345269}
+#presetList [aria-pressed=true]{color:white;background:#096e65;border-color:#096e65}
+#presetInfo{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin:8px 0}
+#presetInfo b{color:#07685d}
+#presetNotice{color:#995010}
+.markGroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:4px 10px;border-top:1px solid #dce6eb;padding-top:6px}
+.markGroups>.markGroup[open]{grid-column:1/-1;padding:6px 10px;border:1px solid #dce6eb;background:white;border-radius:6px}
+.markGroups>.markGroup>summary:hover{color:#096e65}
+#markPanel .markGroup>summary{font-weight:600;color:#29485a}
+.markGroup summary small{margin-left:8px;font-weight:400}
+.markGroup[open]>summary{margin-bottom:6px;color:#096e65}
+#markPanel .saveMarks{margin-left:auto;font-size:12px;color:#096e65}
+#markPanel .saveMarks:disabled{opacity:.55;cursor:default}
 #bands button{order:1;margin-left:auto}
 #tradeLog:not(:empty){display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:5px 0;font-size:12px}
 #tradeLog button{font-size:12px;padding:3px 7px;min-height:24px;border-radius:5px;background:#fff}
@@ -260,7 +276,17 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
   <small>K 代表千，M 代表百萬，— 代表缺值。多分 K 的攻擊力道分別加總多空攻擊量，其他附圖顯示棒末值。</small>
  </div>
  <div class="toolPanel" id="markPanel" hidden>
+  <div class="presetRow">
+   <b>觀察組合</b>
+   <div id="presetList" role="group" aria-label="套用標記組合"></div>
+   <button class="saveMarks" id="saveMarks" title="以目前的勾選和門檻取代我的設定">存為我的設定</button>
+  </div>
+  <div id="presetInfo" role="status"><b id="presetCount"></b><span id="presetHint"></span><small id="presetNotice"></small></div>
+  <div class="markGroups">
+  <details class="markGroup"><summary>主散方向底色<small></small></summary>
   <div class="flex" id="bands"><b>主散總和（棒末）</b></div>
+  </details>
+  <details class="markGroup"><summary>攻擊與掛單<small></small></summary>
   <div class="flex">
    <b>日盤 3 分 K</b><small id="setupStatus"></small>
   </div>
@@ -279,6 +305,9 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label><input type="checkbox" id="setupP"><b style="color:#7624bd">△</b> 多方攻擊、價格未跟上</label>
    <label><input type="checkbox" id="setupPN"><b style="color:#125ae2">▽</b> 空方攻擊、價格未跟上</label>
   </div>
+  <details><summary>3 分 K 標記說明</summary><small>金星獨立判定，不受其他門檻影響。日盤 09:00 至 12:42 起算的 3 分 K，多方減空方 ≥ 220 且收低於開，前一棒收盤高於前五棒的第一棒開盤，本棒收盤位於 08:45 至本棒高低區間的 75% 以上。保留後續 60 分鐘供研究。<br>圓點看三分鐘的多方攻擊合計減空方攻擊合計。菱形看棒末市場掛單與日盤前一根連續 3 分 K 的差。紅色為正、綠色為負，達到各自門檻才標記。門檻設 0 可看全部非零變化，缺值略過。兩者獨立判定，不限主散方向、大戶方向或價格漲跌。空心三角形沿用攻擊差門檻，可單獨開啟。多方看收盤減開盤，空方看開盤減收盤。設 5 點包含平盤與反向，設 −1 點只看多方收黑或空方收紅。實心三角形代表金流背離。</small></details>
+  </details>
+  <details class="markGroup"><summary>金星訊號與模擬交易<small></small></summary>
   <div class="flex">
    <label><input type="checkbox" id="setupG" checked><b style="color:#ae7300">★</b> 高檔強攻收黑</label>
    <small>固定攻擊差 ≥ 220 · 前 15 分鐘上漲 · 收在日盤區間上方 25%</small>
@@ -295,12 +324,15 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label><input type="checkbox" id="simExit" checked><b style="color:#be123c">▼</b> 出場</label>
   </div>
   <details><summary>模擬交易與 C2 警訊判定</summary><small>日盤首顆金星後下一分鐘開盤模擬做多，成本 8 點。自金星起創新高，與前次最高價所在棒相比，多空攻擊差從正值縮小至少 40%，且市場掛單連續兩次下降。只標持倉期間首次符合的已收盤 3 分 K。橘叉確認後，下一分鐘起將停損提高至至少保留 100 點淨利，跳空按開盤價模擬。浮盈 200 只代表開始觀察 C2。金星或其他標記關閉仍會計算。<br>初始停損取前 14 根日盤 ATR × 2.5，最多 200 點。淨浮盈達 500 點後保留最高淨浮盈 70%。滿 60 分鐘淨浮盈不足 30 點即出場，最長 90 分鐘，日盤結束前平倉。標記開關只影響顯示。點選時間可定位到對應 K 棒。這是歷史模擬，未連接下單。</small></details>
-  <details><summary>3 分 K 標記說明</summary><small>金星獨立判定，不受其他門檻影響。日盤 09:00 至 12:42 起算的 3 分 K，多方減空方 ≥ 220 且收低於開，前一棒收盤高於前五棒的第一棒開盤，本棒收盤位於 08:45 至本棒高低區間的 75% 以上。保留後續 60 分鐘供研究。<br>圓點看三分鐘的多方攻擊合計減空方攻擊合計。菱形看棒末市場掛單與日盤前一根連續 3 分 K 的差。紅色為正、綠色為負，達到各自門檻才標記。門檻設 0 可看全部非零變化，缺值略過。兩者獨立判定，不限主散方向、大戶方向或價格漲跌。空心三角形沿用攻擊差門檻，可單獨開啟。多方看收盤減開盤，空方看開盤減收盤。設 5 點包含平盤與反向，設 −1 點只看多方收黑或空方收紅。實心三角形代表金流背離。</small></details>
+  </details>
+  <details class="markGroup"><summary>選擇權金流背離<small></small></summary>
   <div class="flex" id="divergences"><b>選擇權金流背離 · 日夜盤 3 分 K</b><small id="divStatus"></small></div>
   <details><summary>背離符號與篩選</summary>
    <div class="flex"><label><input type="checkbox" id="studyOnly">只看間隔至少 30 分鐘且距收盤至少 30 分鐘的事件</label></div>
    <small>每根 3 分 K 取棒末金流。▲ 表示全市場的「買權減賣權」為負、主力為正，▼ 則相反。藍色 ○ 表示買權總和與買權主力一正一負，棕色 ○ 表示賣權總和與賣權主力一正一負。日夜盤分開比較，只標記背離開始或方向對調的那根，零值不算背離。30 分鐘篩選分別套用於綜合、買權和賣權。</small>
   </details>
+  </details>
+  </div>
  </div>
  <div class="toolPanel" id="auditPanel" hidden>
   <small id="counts"></small><div id="dayAudit"></div>
@@ -1035,6 +1067,16 @@ function showTool(id){
    button.setAttribute('aria-expanded',String(key===id))
  }
 }
+const markerPresets={
+ focus:['金星進出','只看高檔強攻收黑、模擬進場與出場。',['setupG','simEntry','simExit']],
+ protect:['獲利保護','追蹤浮盈達 200 點、C2 警訊、P4 啟動與出場。',['simWatch','setupC2','simProtect','simExit']],
+ replay:['完整回放','從金星進場到延長持有、保護與出場，顯示 V3.3 全部事件。',['setupG','setupC2','simEntry','simWatch','simProtect','simExtend','simExit']],
+ attack:['攻擊比較','比較攻擊差 ≥ 220 且收黑的紫色三角，哪些也符合金星條件。',['setupP','setupG'],{attackMin:220,moveMax:-1}],
+ flow:['金流背離','只看全市場與主力方向相反的兩種三角，套用 30 分鐘篩選。',['flow0','flow1','studyOnly']],
+ none:['全部關閉','隱藏底色、訊號與模擬交易。',[]],
+ mine:['我的設定','還原上次手動儲存的勾選與門檻。']
+}
+let presetName='focus',personalMarks=null
 const layoutKey='tx-chart-layout-v1'
 const hiddenPanes=new Set(),heights=new Map()
 const panes=()=>[['主圖','price'],...groups]
@@ -1050,6 +1092,7 @@ const markInputs=()=>[...$('controls').querySelectorAll('input[type=checkbox]')]
 function saveLayout(){
  try{
    localStorage.setItem(layoutKey,JSON.stringify({
+     markerView:{name:presetName,personal:personalMarks},
      hidden:[...hiddenPanes],heights:Object.fromEntries(heights),session,span:$('span').value,
      thresholds:[$('attackMin')?.valueAsNumber,$('orderMin')?.valueAsNumber],
      simulation:Object.fromEntries(tradeKeys.map(k=>[k,$('sim'+k).checked])),
@@ -1090,6 +1133,11 @@ function restoreLayout(){
  $('setupG').checked=saved.gold!==false
  $('setupP').checked=saved.lag?.long===true
  $('setupPN').checked=saved.lag?.short===true
+ if(saved.markerView){
+   const {name,personal}=saved.markerView
+   presetName=Object.hasOwn(markerPresets,name)?name:'edited'
+   if(Array.isArray(personal?.ids)&&personal.thresholds)personalMarks=personal
+ }
  if(saved.panel===true)showTool('markPanel')
 }
 function paneControls(){
@@ -1169,7 +1217,7 @@ const bandChecks=bands.map(([name,color])=>{
 $('bands').prepend(node('button','關閉底色'))
 $('bands').firstChild.onclick=()=>{
  const on=!bandChecks.every(c=>c.checked)
- bandChecks.forEach(c=>c.checked=on);saveLayout();draw()
+ bandChecks.forEach(c=>c.checked=on);manualMarkers();saveLayout();draw()
 }
 const divChecks=divTypes.map(([symbol,name,color])=>{
  const label=node('label',''),check=node('input',''),icon=node('b',symbol)
@@ -1177,6 +1225,63 @@ const divChecks=divTypes.map(([symbol,name,color])=>{
  label.append(check,icon,name);$('divergences').insertBefore(label,$('divStatus'))
  return check
 })
+// Keep legacy checkbox positions intact. Presets use stable IDs instead.
+bandChecks.forEach((c,i)=>c.id='band'+i)
+divChecks.forEach((c,i)=>c.id='flow'+i)
+const markerChecks=[...$('markPanel').querySelectorAll('input[type=checkbox]')]
+const thresholds=[...$('markPanel').querySelectorAll('.threshold')]
+function readMarkers(){
+ return {ids:markerChecks.filter(c=>c.checked).map(c=>c.id),
+   thresholds:Object.fromEntries(thresholds.map(c=>[c.id,c.valueAsNumber]))}
+}
+function updateMarkerPanel(){
+ const state=readMarkers(),enabled=state.ids.filter(id=>id!=='studyOnly')
+ for(const button of $('presetList').children)button.setAttribute('aria-pressed',String(button.dataset.preset===presetName))
+ $('presetCount').textContent=(presetName==='edited'?'已微調 · ':'')+enabled.length+' 項標記'
+ $('presetHint').textContent=markerPresets[presetName]?.[1]??'微調會自動記住。存為我的設定後，可隨時切回。'
+ $('saveMarks').disabled=JSON.stringify(state)===JSON.stringify(personalMarks)
+ for(const group of $('markPanel').querySelectorAll('.markGroup')){
+   const checks=[...group.querySelectorAll('input[type=checkbox]')].filter(c=>c.id!=='studyOnly')
+   group.querySelector('summary small').textContent=checks.filter(c=>c.checked).length+' / '+checks.length
+ }
+}
+function manualMarkers(){
+ presetName='edited'
+ updateMarkerPanel()
+}
+function applyMarkers(name){
+ const [,,ids,values]=markerPresets[name]
+ const state=name==='mine'?personalMarks:{ids,thresholds:values??{}}
+ for(const c of markerChecks)c.checked=state.ids.includes(c.id)
+ for(const c of thresholds){
+   const n=state.thresholds[c.id]
+   if(Number.isSafeInteger(n))c.value=n
+ }
+ presetName=name
+ updateMarkerPanel()
+ if(period===3)refreshSetups()
+ saveLayout()
+ draw()
+}
+function initMarkers(){
+ for(const [key,[label]] of Object.entries(markerPresets)){
+   const button=node('button',label)
+   button.dataset.preset=key
+   button.onclick=()=>applyMarkers(key)
+   $('presetList').append(button)
+ }
+ $('saveMarks').onclick=()=>{
+   personalMarks=readMarkers()
+   presetName='mine'
+   updateMarkerPanel()
+   saveLayout()
+ }
+ if(!personalMarks){
+   // First visit after upgrade: preserve the previous layout before simplifying.
+   personalMarks=readMarkers()
+   applyMarkers('focus')
+ }else updateMarkerPanel()
+}
 let tradeEvents=[]
 function refreshSetups(){
  const a=$('attackMin').valueAsNumber,b=$('orderMin').valueAsNumber,limit=$('moveMax').valueAsNumber
@@ -1192,6 +1297,7 @@ $('controls').onchange=e=>{
    if(!e.target.checkValidity())e.target.value=e.target.defaultValue
    if(period===3)refreshSetups()
  }
+ if($('markPanel').contains(e.target))manualMarkers()
  saveLayout();draw()
 }
 function filter(start){
@@ -1344,6 +1450,10 @@ function draw(){
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
  const hasMoney=groups.some(([,k])=>k==='money')
  const enabled=hasMoney&&period===3
+ const needsDay=markerChecks.some(c=>c.checked&&/^(setup|sim)/.test(c.id))
+ const needsFlow=divChecks.some(c=>c.checked)
+ const notice=(needsDay||needsFlow)&&period!==3?'請切換至 3 分 K':needsDay&&session==='night'?'請切換至日盤或全日':needsFlow&&!hasMoney?'當日沒有選擇權金流資料':''
+ if($('presetNotice').textContent!==notice)$('presetNotice').textContent=notice
  for(const check of [...divChecks,$('studyOnly')])check.disabled=!enabled
  $('divStatus').textContent=!hasMoney?'當日無金流附圖':!enabled?'請切換至 3 分 K':$('studyOnly').checked?'30 分鐘篩選中':''
  const field=$('studyOnly').checked?'studyDivs':'divs'
@@ -1601,6 +1711,7 @@ if(charts){
  input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
  try{const n=Number(localStorage.getItem('tx-chart-minutes'));if(Number.isInteger(n)&&n>=1&&n<=840)period=n}catch{}
  restoreLayout()
+ initMarkers()
  for(const [name,key] of allGroups)$('guideSelect').add(new Option(name,key))
  $('guideSelect').onchange=e=>{e.stopPropagation();renderGuide()}
  $('toolTabs').onclick=e=>{

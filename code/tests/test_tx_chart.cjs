@@ -295,3 +295,23 @@ assert.equal(simulateExit(1010,1020,800).at(-1).label,'初始停損')
 assert.deepEqual(simulateExit(1500,1508,990).map(e=>e.key),['Entry','Watch','Protect','Exit'])
 assert.equal(simulateExit(1500,1508,990).at(-1).label,'P4 保護出場')
 console.log('TX gold simulation OK')
+
+// A preset replaces the whole checklist without losing the user's saved thresholds.
+const presetTest=new Function('markerChecks','thresholds',`
+ ${script.slice(script.indexOf('const markerPresets='),script.indexOf('const layoutKey='))}
+ ${script.slice(script.indexOf('function readMarkers('),script.indexOf('function updateMarkerPanel('))}
+ ${script.slice(script.indexOf('function applyMarkers('),script.indexOf('function initMarkers('))}
+ const period=3,refreshSetups=()=>{},saveLayout=()=>{},draw=()=>{},updateMarkerPanel=()=>{}
+ personalMarks=readMarkers()
+ return key=>{applyMarkers(key);return readMarkers()}
+`)([...marks,...['band0','flow0','flow1','flow2','flow3'].map(id=>({id,checked:true}))],
+ ['attackMin','orderMin','moveMax'].map(id=>({id,value:17,get valueAsNumber(){return this.value}})))
+assert.deepEqual(presetTest('focus').ids,['setupG','simEntry','simExit'])
+assert.deepEqual(presetTest('protect').ids,['setupC2','simWatch','simProtect','simExit'])
+assert.equal(presetTest('replay').ids.length,7)
+assert.deepEqual(presetTest('attack'),{ids:['setupP','setupG'],thresholds:{attackMin:220,orderMin:17,moveMax:-1}})
+assert.deepEqual(presetTest('flow').ids,['studyOnly','flow0','flow1'])
+assert.deepEqual(presetTest('none').ids,[])
+assert.ok(presetTest('mine').ids.includes('band0'))
+assert.equal(presetTest('mine').thresholds.attackMin,17)
+console.log('TX marker presets OK')
