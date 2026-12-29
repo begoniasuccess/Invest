@@ -9,6 +9,36 @@ const minutes=(start,n,session)=>Array.from({length:n},(_,i)=>({
 const night=minutes('2026-12-18T15:00:00+08:00',840,'night')
 const day=minutes('2026-12-21T08:45:00+08:00',300,'day')
 const rows=night.concat(day)
+{
+ const button={},plot={}
+ const clock=t=>new Date(t+28800000).toISOString().slice(0,16).replace('T',' ')
+ const ctx={save(){},restore(){},setLineDash(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fillRect(){},fillText(){}}
+ const test=new Function('clock','$','ctx',`
+ const node=(tag,value)=>value,fmt=String,left=0
+ let loadedDay='Monday'
+ ${script.slice(script.indexOf('function previousSession('),script.indexOf('let left,step'))}
+ const axis={key:'price',low:100,high:200,top:10,height:100,y:v=>210-v}
+ function draw(){drawLevels([axis],500)}
+ return {sessionClose,levelAt,levels,move(y){hoverY=y;draw()},switchDay(d){loadedDay=d;draw()}}
+ `)(clock,id=>id==='plot'?plot:button,ctx)
+ const friday=minutes('2026-12-18T08:45:00+08:00',300,'day')
+ assert.equal(test.sessionClose(rows,friday,'2026-12-18'),friday.at(-1).c)
+ assert.equal(test.sessionClose(rows,friday.slice(0,-1),'2026-12-18'),null)
+ assert.equal(test.sessionClose(rows,friday,'2026-12-17'),null)
+ assert.equal(test.levelAt({key:'attack',top:20,height:80,high:10,low:-10},80,[]).value,-5)
+ button.style={}
+ button.replaceChildren=(sign,value)=>{button.label=sign+value}
+ test.move(60)
+ assert.equal(button.label,'+150')
+ button.onclick()
+ assert.equal(button.label,'−150')
+ test.switchDay('Tuesday')
+ assert.equal(button.label,'+150')
+ test.switchDay('Monday')
+ test.move(62)
+ button.onclick()
+ assert.deepEqual(test.levels.get('Monday/price'),[])
+}
 for(const n of [1,3,5,7,15,30,60,121,840]){
  const bars=aggregate(rows,n)
  assert.equal(bars.length,Math.ceil(840/n)+Math.ceil(300/n))

@@ -30,6 +30,8 @@ button:disabled{opacity:.4;cursor:default}
 #controls{font-size:13px}
 #controls label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 #plot{position:relative}
+#levelButton{position:absolute;right:65px;transform:translateY(-50%);width:22px;height:20px;padding:0;background:#203548;color:white;border:0;border-radius:3px 0 0 3px;font-size:17px;line-height:20px}
+#levelButton span{position:absolute;left:100%;top:0;background:inherit;width:65px;font:12px/20px system-ui;pointer-events:none}
 .grip{position:absolute;right:0;cursor:ns-resize;touch-action:none;user-select:none}
 .grip.axis{width:65px}
 .grip.edge{left:0;height:9px}
@@ -364,7 +366,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <div id="auditAlert" role="status" hidden></div>
 <div id="tradeLog" aria-label="金星模擬交易時間軸"></div>
 <div id="legend"></div>
-<div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="grips"></div></div>
+<div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="grips"></div><button id="levelButton" hidden></button></div>
 <input id="range" type="range" aria-label="移動時間範圍" min="0" value="0" hidden>
 <div id="signalReadout" aria-label="游標所在 K 棒的標記判定"></div>
 <footer>按 ＋／− 或 Shift 搭配滾輪縮放，左右拖曳圖表平移。各盤自開盤起分組，成交量加總，尾棒可短於設定。攻擊量按棒加總，其餘附圖取棒末值。多分 K 由本機分鐘資料合成。缺分鐘的整棒略過，虛線標示跨盤或中斷，空值不補零。左右鍵逐棒移動。</footer>
@@ -870,13 +872,18 @@ async function loadDay(){
  let prior=[]
  const dayBars=aggregate(data.filter(r=>r.session==='day'),3)
  const older=dates.find(r=>r.trade_date<day&&r.grade!=='review')
- if(older&&dayBars.slice(0,14).some((b,i)=>goldSignal(dayBars,i))){
+ const needsPrior=dayBars.slice(0,14).some((b,i)=>goldSignal(dayBars,i))
+ let close=null
+ if(older&&(needsPrior||previousSession(data)===older.trade_date)){
    try{
      const previous=await api('./minute?day='+older.trade_date+(older.core?'&core=true':''))
-     prior=aggregate(previous.filter(r=>r.session==='day'),3)
-   }catch{prior=null}
+     if(needsPrior)prior=aggregate(previous.filter(r=>r.session==='day'),3)
+     close=sessionClose(data,previous,older.trade_date)
+   }catch{if(needsPrior)prior=null}
    if(id!==seq)return
  }
+ yesterdayClose=close
+ hoverY=null
  priorDay=prior
  all=data
  groups=core?allGroups.slice(0,3):allGroups
@@ -1446,6 +1453,70 @@ function zoom(scale,index=selected){
  displayWindow(next.offset,next.size,next.index)
 }
 const canvas=$('chart'),ctx=canvas.getContext('2d')
+function previousSession(rows){
+ const first=rows[0]
+ if(first?.session!=='night')return null
+ const start=clock(first.stamp)
+ return start.endsWith(' 15:00')?start.slice(0,10):null
+}
+function sessionClose(rows,previous,date){
+ const last=previous.at(-1)
+ return previousSession(rows)===date&&last?.session==='day'&&
+   clock(last.stamp)===date+' 13:44'&&Number.isFinite(last.c)?last.c:null
+}
+function levelAt(axis,y,lines){
+ const {top,height,low,high,key}=axis
+ if(height<=0||y<top||y>top+height)return null
+ const raw=high-(y-top)*(high-low)/height
+ const value=key==='price'?Math.round(raw):Number(raw.toPrecision(6))
+ const match=lines.find(v=>v>=low&&v<=high&&Math.abs(axis.y(v)-y)<=3)
+ return {value:match??value,remove:match!==undefined}
+}
+const levelButton=$('levelButton'),levels=new Map()
+let yesterdayClose=null,hoverY=null
+$('plot').onpointerleave=()=>{hoverY=null;draw()}
+function drawLevels(axes,right){
+ for(const axis of axes){
+   const {key,y,low,high}=axis
+   const id=loadedDay+'/'+key
+   const lines=levels.get(id)||[]
+   function rule(value,color,dash,label){
+     const py=y(value)
+     ctx.strokeStyle=color;ctx.setLineDash(dash)
+     ctx.beginPath();ctx.moveTo(left,py);ctx.lineTo(right,py);ctx.stroke()
+     ctx.setLineDash([])
+     if(label){
+       ctx.fillStyle='#ffffffdc';ctx.fillRect(right-80,py-8,80,16)
+       ctx.fillStyle=color;ctx.textAlign='right';ctx.fillText(label,right-4,py+4)
+     }
+   }
+   ctx.save()
+   ctx.font='11px system-ui'
+   if(key==='price'&&yesterdayClose!=null){
+     if(yesterdayClose>=low&&yesterdayClose<=high)
+       rule(yesterdayClose,'#687f9399',[3,6],'昨收 '+fmt(yesterdayClose))
+     else{
+       ctx.fillStyle='#718596'
+       ctx.fillText('昨收 '+fmt(yesterdayClose)+(yesterdayClose>high?' ↑':' ↓'),left,12)
+     }
+   }
+   for(const v of lines)if(v>=low&&v<=high)rule(v,'#2679ac',[],fmt(v))
+   const hit=hoverY==null?null:levelAt(axis,hoverY,lines)
+   if(hit){
+     const {value,remove}=hit
+     rule(value,'#273e5488',[4,4])
+     levelButton.hidden=false
+     levelButton.style.top=y(value)+'px'
+     levelButton.title=remove?'移除水平線':'新增水平線'
+     levelButton.replaceChildren(remove?'−':'+',node('span',fmt(value)))
+     levelButton.onclick=()=>{
+       levels.set(id,remove?lines.filter(v=>v!==value):[...lines,value])
+       draw()
+     }
+   }
+   ctx.restore()
+ }
+}
 let left,step
 function setupApplies(kind,key){
  if(kind==='C2')return key==='attack'||key==='orders'
@@ -1635,6 +1706,8 @@ function renderSignalReadout(rows,i,marks,flows,band,trades){
  }
 }
 function draw(){
+ levelButton.hidden=true
+ const axes=[]
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
  const hasMoney=groups.some(([,k])=>k==='money')
  const enabled=hasMoney&&period===3
@@ -1682,10 +1755,11 @@ function draw(){
  const line=(a,b,c,d,color)=>{ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke()}
  const text=(s,a,b,c='#597182')=>{ctx.fillStyle=c;ctx.fillText(s,a,b)}
  const split=i=>i&&(view[i].session!==view[i-1].session||view[i].stamp-view[i-1].end!==60000)
- const scale=(nums,top,height)=>{
+ const scale=(key,nums,top,height)=>{
  let low=Math.min(...nums),high=Math.max(...nums)
  if(high===low){high+=1;low-=1}
  let y=v=>top+height*(high-v)/(high-low)
+ axes.push({key,top,height,low,high,y})
  for(let n of [high,low])text(compact.format(n),w-59,y(n)+4)
  return y
  }
@@ -1699,7 +1773,7 @@ function draw(){
  })
  if(price){
  const headroom=Math.max(18,(research?(attackSpace?45:36):0)+moneySpace+3)
- const y=scale(view.flatMap(r=>[r.l,r.h]),headroom,price-tradeSpace-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
+ const y=scale('price',view.flatMap(r=>[r.l,r.h]),headroom,price-tradeSpace-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
  view.forEach((r,i)=>{
  let color=r.c>=r.o?'#ce4b42':'#00836d',width=bodyWidth
  line(x(i),y(r.h),x(i),y(r.l),color)
@@ -1748,7 +1822,7 @@ function draw(){
  if(layers)localMarks.forEach((list,i)=>list.forEach((kind,j)=>{
    drawSetup(ctx,kind,x(i),plotTop-j*9,bodyWidth)
  }))
- const project=scale(count?[0,...nums]:nums,plotTop,base-plotTop)
+ const project=scale(k,count?[0,...nums]:nums,plotTop,base-plotTop)
  if(count){
    const zero=project(0)
    line(left,zero,w-65,zero,'#8896a8')
@@ -1793,6 +1867,7 @@ function draw(){
  line(0,bottom,w,bottom,'#d7e0eb')
  line(w-65,0,w-65,bottom,'#d7e0eb')
  line(x(selected),0,x(selected),bottom,'#263f5e88')
+ drawLevels(axes,w-65)
  let ticks=Math.min(view.length-1,Math.max(1,Math.floor((w-80)/126)))
  for(let j=0;j<=ticks;j++){
  let i=Math.round(j*(view.length-1)/(ticks||1))
@@ -1820,6 +1895,7 @@ function draw(){
 }
 function point(e){
  if(!view.length||!step)return
+ hoverY=e.clientY-canvas.getBoundingClientRect().top
  let px=e.clientX-canvas.getBoundingClientRect().left
  selected=Math.max(0,Math.min(view.length-1,Math.floor((px-left)/step)))
  draw()
