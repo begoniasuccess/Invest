@@ -30,8 +30,8 @@ button:disabled{opacity:.4;cursor:default}
 #controls{font-size:13px}
 #controls label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 #plot{position:relative}
-#levelButton{position:absolute;right:65px;transform:translateY(-50%);width:22px;height:20px;padding:0;background:#203548;color:white;border:0;border-radius:3px 0 0 3px;font-size:17px;line-height:20px}
-#levelButton span{position:absolute;left:100%;top:0;background:inherit;width:65px;font:12px/20px system-ui;pointer-events:none}
+#levelButton{position:absolute;right:65px;transform:translateY(-50%);width:22px;min-height:0;height:22px;padding:0;background:#203548;color:white;border:0;border-radius:4px 0 0 4px;font:16px/22px Arial}
+#levelButton span{position:absolute;left:100%;top:0;height:100%;background:inherit;width:65px;font:12px/22px system-ui;pointer-events:none;box-shadow:inset 1px 0 #ffffff38}
 .grip{position:absolute;right:0;cursor:ns-resize;touch-action:none;user-select:none}
 .grip.axis{width:65px}
 .grip.edge{left:0;height:9px}
@@ -873,16 +873,16 @@ async function loadDay(){
  const dayBars=aggregate(data.filter(r=>r.session==='day'),3)
  const older=dates.find(r=>r.trade_date<day&&r.grade!=='review')
  const needsPrior=dayBars.slice(0,14).some((b,i)=>goldSignal(dayBars,i))
- let close=null
- if(older&&(needsPrior||previousSession(data)===older.trade_date)){
-   try{
-     const previous=await api('./minute?day='+older.trade_date+(older.core?'&core=true':''))
-     if(needsPrior)prior=aggregate(previous.filter(r=>r.session==='day'),3)
-     close=sessionClose(data,previous,older.trade_date)
-   }catch{if(needsPrior)prior=null}
-   if(id!==seq)return
- }
- yesterdayClose=close
+ // 昨收只看實際前一交易日，模擬交易仍排除待核對日。
+ const prevDate=previousSession(data)
+ const ref=dates.find(r=>r.trade_date===prevDate)
+ const read=r=>r?api('./minute?day='+r.trade_date+(r.core?'&core=true':'')).catch(()=>null):null
+ const reference=read(ref)
+ const [previous,history]=await Promise.all([reference,needsPrior&&older!==ref?read(older):reference])
+ if(id!==seq)return
+ if(needsPrior&&older)prior=history?aggregate(history.filter(r=>r.session==='day'),3):null
+ yesterdayClose=previous?sessionClose(data,previous,prevDate):null
+ closeReview=ref?.grade==='review'
  hoverY=null
  priorDay=prior
  all=data
@@ -1473,7 +1473,7 @@ function levelAt(axis,y,lines){
  return {value:match??value,remove:match!==undefined}
 }
 const levelButton=$('levelButton'),levels=new Map()
-let yesterdayClose=null,hoverY=null
+let yesterdayClose=null,closeReview=false,hoverY=null
 $('plot').onpointerleave=()=>{hoverY=null;draw()}
 function drawLevels(axes,right){
  for(const axis of axes){
@@ -1492,13 +1492,12 @@ function drawLevels(axes,right){
    }
    ctx.save()
    ctx.font='11px system-ui'
-   if(key==='price'&&yesterdayClose!=null){
-     if(yesterdayClose>=low&&yesterdayClose<=high)
-       rule(yesterdayClose,'#687f9399',[3,6],'昨收 '+fmt(yesterdayClose))
-     else{
-       ctx.fillStyle='#718596'
-       ctx.fillText('昨收 '+fmt(yesterdayClose)+(yesterdayClose>high?' ↑':' ↓'),left,12)
-     }
+   if(key==='price'){
+     const label=closeLabel(yesterdayClose,low,high,closeReview)
+     ctx.fillStyle='#526f86'
+     ctx.fillText(label,left+3,13)
+     if(yesterdayClose!=null&&yesterdayClose>=low&&yesterdayClose<=high)
+       rule(yesterdayClose,'#607e99b0',[4,5],'昨收 '+fmt(yesterdayClose))
    }
    for(const v of lines)if(v>=low&&v<=high)rule(v,'#2679ac',[],fmt(v))
    const hit=hoverY==null?null:levelAt(axis,hoverY,lines)
@@ -1516,6 +1515,11 @@ function drawLevels(axes,right){
    }
    ctx.restore()
  }
+}
+function closeLabel(value,low,high,review){
+ if(value==null)return '昨收暫缺'
+ const arrow=value>high?' ↑':value<low?' ↓':''
+ return '昨收 '+fmt(value)+arrow+(review?' · 待核對':'')
 }
 let left,step
 function setupApplies(kind,key){

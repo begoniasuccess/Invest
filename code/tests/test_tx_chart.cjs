@@ -19,12 +19,16 @@ const rows=night.concat(day)
  ${script.slice(script.indexOf('function previousSession('),script.indexOf('let left,step'))}
  const axis={key:'price',low:100,high:200,top:10,height:100,y:v=>210-v}
  function draw(){drawLevels([axis],500)}
- return {sessionClose,levelAt,levels,move(y){hoverY=y;draw()},switchDay(d){loadedDay=d;draw()}}
+ return {sessionClose,closeLabel,levelAt,levels,move(y){hoverY=y;draw()},switchDay(d){loadedDay=d;draw()}}
  `)(clock,id=>id==='plot'?plot:button,ctx)
  const friday=minutes('2026-12-18T08:45:00+08:00',300,'day')
  assert.equal(test.sessionClose(rows,friday,'2026-12-18'),friday.at(-1).c)
  assert.equal(test.sessionClose(rows,friday.slice(0,-1),'2026-12-18'),null)
  assert.equal(test.sessionClose(rows,friday,'2026-12-17'),null)
+ assert.equal(test.closeLabel(38930,36480,37580,true),'昨收 38930 ↑ · 待核對')
+ assert.equal(test.closeLabel(90,100,200,false),'昨收 90 ↓')
+ assert.equal(test.closeLabel(null,100,200,false),'昨收暫缺')
+ assert.match(html,/#levelButton\{[^}]*min-height:0;/)
  assert.equal(test.levelAt({key:'attack',top:20,height:80,high:10,low:-10},80,[]).value,-5)
  button.style={}
  button.replaceChildren=(sign,value)=>{button.label=sign+value}
