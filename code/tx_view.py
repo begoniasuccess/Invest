@@ -255,6 +255,35 @@ def chart_days():
     return sorted(rows, key=lambda r: r["trade_date"], reverse=True)
 
 
+@app.get("/marker-versions")
+def marker_versions():
+    # PostgreSQL changes xmin on row replacement, including same-count corrections.
+    # Include both sides of the minute join without transferring indicator payloads.
+    with connect() as c:
+        rows = c.execute("""
+            SELECT b.trade_date, md5(string_agg(
+                b.stamp::text || ':' || b.xmin::text || ':' || coalesce(i.xmin::text, '-'),
+                ',' ORDER BY b.stamp)) AS version
+            FROM tx.bars b LEFT JOIN tx.indicators i USING(period,stamp)
+            WHERE b.period='1m' GROUP BY b.trade_date
+        """).fetchall()
+        versions = {str(r["trade_date"]): 'full-' + r["version"] for r in rows}
+        if c.execute("SELECT to_regclass('tx.core_1m') AS t").fetchone()["t"]:
+            for r in c.execute("""
+                SELECT trade_date, md5(string_agg(stamp::text || ':' || xmin::text,
+                    ',' ORDER BY stamp)) AS version
+                FROM tx.core_1m GROUP BY trade_date HAVING count(*)=1140
+            """):
+                versions['core-' + str(r["trade_date"])] = 'core-' + r["version"]
+    return versions
+
+
+@app.get("/marker-seed")
+def marker_seed():
+    path = tx_worker.QUEUE.parent / "marker-seed-v1.json"
+    return FileResponse(path, media_type="application/json") if path.is_file() else {}
+
+
 @app.get("/minute")
 def minute(day: date, core: bool = False):
     with connect() as c:

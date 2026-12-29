@@ -268,6 +268,39 @@ const markDivergences=new Function(script.slice(script.indexOf('function opposit
  assert(!dayMarkers(bars,day,[],{...limits,attackMin:221},false,false).has('setupA'))
  console.log('TX marker day search OK')
 }
+{
+ const disk=new Map()
+ const open=()=>new Function('aggregate','markDivergences','bandIndex','setup','goldSignal','goldTrade','localStorage',`
+   const dayIndex=new Map()
+   ${script.slice(script.indexOf('function attackDelta('),script.indexOf('function goldSignal('))}
+   ${script.slice(script.indexOf('function dayMarkers('),script.indexOf('function stopFinding('))}
+   return {markerKeys,summarizeDay,summaryMarkers,dayMarkers,storeSummary,readSummary,dayIndex}
+ `)(aggregate,markDivergences,bandIndex,setup,goldSignal,goldTrade,{
+   getItem:key=>disk.get(key),setItem:(key,value)=>disk.set(key,value)
+ })
+ const first=open(),days=['a','b','c','d'].map(trade_date=>({trade_date}))
+ const versions={a:'1',b:'2',c:'3',d:'4','core-b':'5'}
+ const keys=first.markerKeys(days,versions)
+ assert.deepEqual(first.markerKeys(days.slice(0,3),versions),keys.slice(0,3))
+ const changed=first.markerKeys(days,{...versions,b:'6'})
+ assert.deepEqual(changed.map((v,i)=>v!==keys[i]),[false,true,true,false])
+ const review=first.markerKeys(days.map(d=>({...d,grade:d.trade_date==='b'?'review':null})),versions)
+ assert.deepEqual(review.map((v,i)=>v!==keys[i]),[false,false,true,false])
+ assert.notEqual(first.markerKeys([days[0],{...days[1],core:true}],versions)[1],keys[1])
+ const minutes=day.map((r,i)=>({...r,attack:i%2?[0,260]:[300,0],orders:[0,0,i*80],
+   direction:[0,0,i*40],money:i%5?[2,1,2,1]:[-3,2,2,-3]}))
+ for(let i=0;i<3;i++)assert(first.storeSummary(days[i].trade_date,first.summarizeDay(minutes,[],false,keys[i])))
+ const next=open()
+ assert.deepEqual(days.map((d,i)=>next.readSummary(d.trade_date,keys[i])),[true,true,true,false])
+ for(const [attackMin,orderMin,moveMax,study] of [[0,0,-1,true],[220,200,5,false],[350,500,20,true]]){
+   const limits={attackMin,orderMin,moveMax}
+   assert.deepEqual(next.summaryMarkers(next.dayIndex.get('a'),limits,study),
+     next.dayMarkers(aggregate(minutes,3),minutes,[],limits,study,false))
+ }
+ assert(!next.readSummary('b',changed[1]))
+ assert(!next.readSummary('a',null))
+ console.log('TX persistent day marker cache OK')
+}
 const sample=Array.from({length:22},(_,i)=>({session:'day',stamp:i*180000,money:[2,1,2,1]}))
 sample[1].money=sample[2].money=[-3,2,2,-3]
 sample[3].money=[3,-2,-2,3]
