@@ -109,6 +109,16 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 #presetList [aria-pressed=true]{color:white;background:#096e65;border-color:#096e65}
 #presetInfo{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin:8px 0}
 #presetInfo b{color:#07685d}
+#markerGuide{margin:6px 0 9px}
+#markerGuide summary{color:#07685d;font-weight:600}
+#markerGuide select{max-width:100%}
+#markerGuide .flex{gap:5px}
+#markerGuide button{display:inline-flex;align-items:center;gap:4px;padding:3px 7px;font-size:12px}
+#markerGuide button[aria-pressed=true]{background:#def3ef;border-color:#127569}
+#markerNotes{background:white;border:1px solid #dce6eb;border-radius:7px;padding:8px 12px;line-height:1.7}
+#markerNotes p{margin:3px 0}
+#markerNotes p b{color:#466477;margin-right:10px}
+#markerNotes small{display:block;margin-top:4px}
 #presetNotice{color:#995010}
 .markGroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:4px 10px;border-top:1px solid #dce6eb;padding-top:6px}
 .markGroups>.markGroup[open]{grid-column:1/-1;padding:6px 10px;border:1px solid #dce6eb;background:white;border-radius:6px}
@@ -282,6 +292,11 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <button class="saveMarks" id="saveMarks" title="以目前的勾選和門檻取代我的設定">存為我的設定</button>
   </div>
   <div id="presetInfo" role="status"><b id="presetCount"></b><span id="presetHint"></span><small id="presetNotice"></small></div>
+  <details id="markerGuide">
+   <summary>標記怎麼看？查看符號、判定條件與研究結果</summary>
+   <div class="flex"><select id="markerPick" aria-label="查詢全部標記"></select><span id="markerShortcuts" class="flex"></span></div>
+   <div id="markerNotes" aria-live="polite"></div>
+  </details>
   <div class="markGroups">
   <details class="markGroup"><summary>主散方向底色<small></small></summary>
   <div class="flex" id="bands"><b>主散總和（棒末）</b></div>
@@ -1234,7 +1249,81 @@ function readMarkers(){
  return {ids:markerChecks.filter(c=>c.checked).map(c=>c.id),
    thresholds:Object.fromEntries(thresholds.map(c=>[c.id,c.valueAsNumber]))}
 }
+// Research figures describe the original frozen samples, not the selected chart day.
+function markerNotes({attackMin,orderMin,moveMax}){
+ const attack=attackMin===0?'大於 0':'至少 '+attackMin
+ const orders=orderMin===0?'大於 0':'至少 '+orderMin
+ const band='看這根 K 棒最後一分鐘的散戶與大戶方向總和。'
+ const compare='可對照價格和攻擊差。底色不限制金星或其他標記，這個區間未單獨驗證勝率。'
+ const flow='以 3 分 K 棒末金流比較，日夜盤分開。只標記背離開始或方向對調，零值不算。沒有單獨驗證此符號能預測漲跌。'
+ return {
+   band0:['淺紅底',band+'總和大於 2,000、未超過 4,000，追買量較多。','用來找正向區間，觀察價格是否跟著走高。'+compare],
+   band1:['淺綠底',band+'總和低於 −2,000、尚未低於 −4,000，追賣量較多。','對照負向區間裡的下跌或反彈。'+compare],
+   band2:['淺紫底',band+'總和超過 4,000。','把較強的正向區間與淺紅底分開，觀察價格有沒有繼續創高。'+compare],
+   band3:['淺藍底',band+'總和低於 −4,000。','把較強的負向區間與淺綠底分開，觀察賣壓增加時價格有沒有繼續破低。'+compare],
+   setupA:['紅色圓點','日盤 3 分鐘多方攻擊合計減空方合計，差值'+attack+'。','先找多方明顯占優的棒，再看價格有沒有跟上。研究的 118 次還要求收黑並留足 60 分鐘，不能把該結果套給所有紅點。'],
+   setupAN:['綠色圓點','日盤 3 分鐘空方攻擊合計減多方合計，差值'+attack+'。','觀察多單是否遇到反向攻擊。43 筆金星交易用 220 當門檻，見綠點就平倉有 28 次觸發，其中 19 次比 V3.2 少賺或多虧。'],
+   setupB:['紅色菱形','日盤相鄰兩根 3 分 K，棒末市場掛單增加量'+orders+'。','看掛單是否跟著價格增強。比較的是掛單變化，市場掛單仍可能為負，也不等於已成交的買量。尚無單獨進場驗證。'],
+   setupBN:['綠色菱形','日盤相鄰兩根 3 分 K，棒末市場掛單減少量'+orders+'。','用來找掛單快速縮減。以減少至少 200 就平倉，27 次觸發中有 20 次比 V3.2 差。C2 看連續兩次下降，沒有單次 200 的限制。'],
+   setupP:['紫色空心上三角','多方攻擊差'+attack+'，且收盤減開盤 ≤ '+moveMax+' 點。','找多方用力但價格沒跟上的棒。「攻擊比較」用 220 和 −1 點，只看收黑。保留後續完整 60 分鐘後有 118 次，其中 53 次符合金星。'],
+   setupPN:['藍色空心下三角','空方攻擊差'+attack+'，且開盤減收盤 ≤ '+moveMax+' 點。','找賣壓強卻跌不動的棒。設 220 和 −1 點只看空方強攻收紅。43 筆持倉中只遇到 3 次，尚無法判斷是否適合離場。'],
+   setupG:['金色星號','日盤 09:00～12:42 起算的 3 分 K，多方攻擊差 ≥ 220 且收黑。前 15 分鐘上漲，收盤位在當日截至當時高低區間的上方 25%。','118 次收黑訊號中，60 分鐘後有 72 次上漲。加上趨勢和位置後，53 顆金星有 38 次上漲（71.7%）。這是收盤對收盤的漲跌，未扣成本，也未證明攻擊差有獨立預測力。'],
+   simEntry:['藍色實心上三角','當天第一顆金星確認後，以下一分鐘開盤價模擬做多一口。後面的金星仍標示，但不再進場。','53 顆金星分布在 43 天。同時只持一口時，多做第二筆僅多一次機會，因此選擇每天首筆，方便逐日比較。'],
+   simWatch:['金棕色菱形','進場後，分鐘最高價減進場價再扣 8 點，首次達到 200 點。從這裡開始觀察 C2。','門檻用來避免過早收緊停損。只靠浮盈達 200 就保留 100 點，曾讓 4 筆大行情提早離場。菱形本身不會改變停損。'],
+   setupC2:['橘色叉號','淨浮盈曾達 200 點後，價格自金星起創高，攻擊差比前次高點的正值縮小至少 40%，市場掛單連降兩根。收棒確認後，下一分鐘起將停損提高至至少保留淨利 100 點的價位。','43 筆中有 6 次警訊。比起 V3.2，只有 2026/06/10 改變結果，從 −208 變成 +100 點。這條規則也取自該案例，尚待新資料驗證。橘叉標確認棒，出場看紅色實心下三角。'],
+   simProtect:['紫色方塊','首次淨浮盈達 500 點，下一分鐘起用最高淨浮盈的 70% 設保護線，只上移。例：最高淨浮盈 600 點，目標保留 420 點。','讓大漲時已累積的獲利少回吐。43 筆中只有 3 筆啟動，只有 2026/11/06 改變結果，淨利從 +717 提高到 +979 點。方塊表示啟動，尚未平倉。'],
+   simExtend:['青綠色圓點','持有滿 60 分鐘，淨浮盈仍達 30 點，繼續持有至最長 90 分鐘。途中仍可能觸發停損。','早期 53 次獨立訊號、成本 4 點的比較中，固定 60 分鐘有 38 筆獲利，固定 90 分鐘有 33 筆，動態延長有 37 筆。20 和 30 點門檻總績效只差 1 點。'],
+   simExit:['紅色實心下三角','模擬平倉。看上方時間軸的原因、成交價和淨點數。初始停損取前 14 根日盤 3 分 K 平均真實波幅（ATR）的 2.5 倍，上限 200 點。C2 或 P4 只會收緊保護線。','區分風險出場與時間到期。43 筆中，15 筆滿 60 分鐘出場、20 筆滿 90 分鐘、6 筆初始停損，C2 和 P4 各 1 筆。跳空可能低於保護價。'],
+   flow0:['紫色實心上三角','全市場的買權總和減賣權總和為負，主力的買權減賣權為正。','找全市場與主力金流方向相反的起點，觀察之後價格跟哪邊走。'+flow],
+   flow1:['橘色實心下三角','全市場的買權總和減賣權總和為正，主力的買權減賣權為負。','和紫色實心上三角反向，方便對照價格是否轉弱。'+flow],
+   flow2:['藍色空心圓','買權總和與買權主力金流一正一負，兩種方向都會標。','只看買權這一側的分歧，避免被賣權變化抵銷。方向要看附圖兩個數字。'+flow],
+   flow3:['棕色空心圓','賣權總和與賣權主力金流一正一負，兩種方向都會標。','只看賣權這一側的分歧，和買權背離分開比較。方向要看附圖兩個數字。'+flow],
+   studyOnly:['30 分鐘篩選','同類背離至少間隔 30 分鐘，且同盤要有 30 分鐘後的 K 棒。綜合、買權、賣權分開計時。','減少重複計數並保留後續觀察時間。這是歷史研究篩選，會檢查後續資料是否存在，沒有獨立的圖形。']
+ }
+}
+function renderMarkerGuide(preferActive=false){
+ const pick=$('markerPick'),shortcuts=$('markerShortcuts'),notes=$('markerNotes')
+ const active=markerChecks.filter(c=>c.checked)
+ if(preferActive&&active.length&&!active.some(c=>c.id===pick.value))pick.value=active[0].id
+ const info=markerNotes(readMarkers().thresholds)
+ shortcuts.replaceChildren()
+ if(active.length)shortcuts.append(node('small','已勾選'))
+ for(const check of active){
+   const button=node('button',info[check.id][0])
+   const icon=check.closest('label').querySelector('b,i')
+   if(icon)button.prepend(icon.cloneNode(true),' ')
+   button.setAttribute('aria-pressed',String(check.id===pick.value))
+   button.onclick=()=>{pick.value=check.id;renderMarkerGuide()}
+   shortcuts.append(button)
+ }
+ const id=pick.value,[symbol,rule,why]=info[id]
+ const label=$(id).closest('label')
+ const title=node('b',symbol+' · '+pick.selectedOptions[0].text.replace(/^[●◆△▽★✕▲▼■○]\s*/,''))
+ const icon=label.querySelector('b,i')
+ if(icon)title.prepend(icon.cloneNode(true),' ')
+ notes.replaceChildren(title)
+ for(const [key,body] of [['怎麼判定',rule],['為什麼看',why]]){
+   const row=node('p',body)
+   row.prepend(node('b',key))
+   notes.append(row)
+ }
+ if(id.startsWith('setup')||id.startsWith('sim'))notes.append(node('small','歷史樣本 2025/01/06～2026/12/28，僅日盤。V3.3 每日最多一筆、一口，來回 8 點。數字來自當時的研究，調整顯示門檻不會重跑回測。'))
+}
+function initMarkerGuide(){
+ const pick=$('markerPick')
+ for(const group of $('markPanel').querySelectorAll('.markGroup')){
+   const options=document.createElement('optgroup')
+   options.label=group.querySelector('summary').firstChild.textContent
+   for(const check of group.querySelectorAll('input[type=checkbox]')){
+     const label=check.closest('label').textContent.trim()
+     options.append(new Option(label,check.id))
+   }
+   pick.append(options)
+ }
+ pick.onchange=e=>{e.stopPropagation();renderMarkerGuide()}
+}
 function updateMarkerPanel(){
+ renderMarkerGuide(true)
  const state=readMarkers(),enabled=state.ids.filter(id=>id!=='studyOnly')
  for(const button of $('presetList').children)button.setAttribute('aria-pressed',String(button.dataset.preset===presetName))
  $('presetCount').textContent=(presetName==='edited'?'已微調 · ':'')+enabled.length+' 項標記'
@@ -1264,6 +1353,7 @@ function applyMarkers(name){
  draw()
 }
 function initMarkers(){
+ initMarkerGuide()
  for(const [key,[label]] of Object.entries(markerPresets)){
    const button=node('button',label)
    button.dataset.preset=key

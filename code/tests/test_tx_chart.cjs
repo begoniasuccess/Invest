@@ -315,3 +315,19 @@ assert.deepEqual(presetTest('none').ids,[])
 assert.ok(presetTest('mine').ids.includes('band0'))
 assert.equal(presetTest('mine').thresholds.attackMin,17)
 console.log('TX marker presets OK')
+
+const markerNotes=new Function(script.slice(script.indexOf('function markerNotes('),
+ script.indexOf('function renderMarkerGuide('))+';return markerNotes')()
+const notes=markerNotes({attackMin:321,orderMin:123,moveMax:-1})
+const noteKeys=[...marks.map(c=>c.id),...Array.from({length:4},(_,i)=>['band'+i,'flow'+i]).flat()]
+assert.deepEqual(Object.keys(notes).sort(),noteKeys.sort())
+for(const entry of Object.values(notes)){
+ assert.equal(entry.length,3)
+ assert.ok(entry.every(part=>part.length>0&&!part.includes('undefined')))
+}
+assert.match(notes.setupA[1],/321/)
+assert.match(notes.setupBN[1],/123/)
+assert.match(notes.setupP[1],/-1/)
+assert.match(notes.setupG[1],/220/)
+assert.match(markerNotes({attackMin:0,orderMin:0,moveMax:5}).setupB[1],/大於 0/)
+console.log('TX marker guide OK')
