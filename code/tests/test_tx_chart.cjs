@@ -24,7 +24,7 @@ assert.equal(aggregate([...day.slice(0,2),day[1],...day.slice(3)],3).length,99)
 assert.equal(aggregate(day.slice(0,-1),7).length,42)
 console.log('TX chart aggregation OK')
 
-const {bandIndex,setup,goldSignal,c2Warning}=new Function(script.slice(script.indexOf('function bandIndex('),script.indexOf('const hiddenPanes'))+';return {bandIndex,setup,goldSignal,c2Warning}')()
+const {bandIndex,setup,goldSignal,goldTrade}=new Function(script.slice(script.indexOf('function bandIndex('),script.indexOf('const hiddenPanes'))+';return {bandIndex,setup,goldSignal,goldTrade}')()
 assert.deepEqual([null,undefined,0,2000,-2000,2001,-2001,4000,-4000,4001,-4001].map(bandIndex),
  [-1,-1,-1,-1,-1,0,1,0,1,2,3])
 const inputs=day.slice(0,3).map((r,i)=>({...r,attack:[[210,90],[280,130],[170,170]][i],
@@ -81,7 +81,7 @@ const buttons=panels.map(key=>({
 controls.toolTabs={querySelectorAll:()=>buttons}
 for(const key of panels)controls[key]={hidden:true}
 controls.moveMax={valueAsNumber:-1}
-const marks=['setupA','setupAN','setupB','setupBN','setupP','setupPN','setupG','setupC2','studyOnly'].map(id=>controls[id]={id,checked:false})
+const marks=['setupA','setupAN','setupB','setupBN','setupP','setupPN','setupG','setupC2','simEntry','simWatch','simProtect','simExtend','simExit','studyOnly'].map(id=>controls[id]={id,checked:false})
 const layout=new Function('localStorage','$',`
  let session='all',groups=[['主散方向','direction']]
  ${script.slice(script.indexOf('function showTool('),script.indexOf('function paneControls('))}
@@ -118,11 +118,15 @@ assert.equal(layout.paneHeight('direction'),155)
 assert.equal(controls.setupP.checked,true)
 assert.equal(controls.setupG.checked,false)
 assert.equal(controls.setupC2.checked,true)
+controls.simExit.checked=false
 controls.setupC2.checked=false
 layout.saveLayout()
+controls.simExit.checked=true
 controls.setupC2.checked=true
 layout.restoreLayout()
 assert.equal(controls.setupC2.checked,false)
+assert.equal(controls.simExit.checked,false)
+assert.equal(controls.simEntry.checked,true)
 assert.equal(controls.moveMax.value,-1)
 assert.equal(controls.setupBN.checked,false)
 assert.equal(controls.setupAN.checked,true)
@@ -258,6 +262,12 @@ Object.assign(c2Bars[5],{o:1030,h:1030,c:1020,attack:[240,20]})
 Object.assign(c2Bars[6],{h:1206,attack:[300,0]})
 Object.assign(c2Bars[7],{h:1208,attack:[180,0]})
 const c2Minutes=c2Bars.flatMap(b=>[0,1,2].map(i=>({...b,stamp:b.stamp+i*60000})))
+const c2Warning=(...args)=>goldTrade(...args)?.find(e=>e.key==='C2')?.bar
+assert.deepEqual(goldTrade(c2Bars,c2Minutes).map(e=>e.key),['Entry','Watch','C2'])
+const next={...c2Bars[7],stamp:c2Bars[7].stamp+180000,end:c2Bars[7].end+180000,o:1150}
+const closed=goldTrade([...c2Bars,next],[...c2Minutes,next]).at(-1)
+assert.equal(closed.net,100)
+assert.equal(closed.label,'C2 保護出場')
 assert.equal(c2Warning(c2Bars,c2Minutes),c2Bars[7])
 for(const change of [{orders:[0,0,94]},{orders:[0,0,null]},{attack:[181,0]},{attack:[null,0]},{h:1207}]){
  const bars=c2Bars.slice()
@@ -268,3 +278,20 @@ assert.equal(c2Warning(c2Bars,c2Minutes.slice(0,-1)),undefined)
 c2Minutes[18].l=800
 assert.equal(c2Warning(c2Bars,c2Minutes),undefined)
 console.log('TX C2 warning OK')
+
+function simulateExit(close,high,low){
+ const bars=c2Bars.slice(0,6)
+ for(let i=6;i<36;i++){
+   const stamp=bars[0].stamp+i*180000
+   bars.push({...bars[0],stamp,end:stamp+120000,h:high,l:low,c:close})
+ }
+ const ticks=bars.flatMap(b=>[0,1,2].map(i=>({...b,stamp:b.stamp+i*60000})))
+ return goldTrade(bars,ticks)
+}
+assert.equal(simulateExit(1037,1040,990).at(-1).label,'60 分出場')
+assert.deepEqual(simulateExit(1038,1040,990).map(e=>e.key),['Entry','Extend','Exit'])
+assert.equal(simulateExit(1038,1040,990).at(-1).label,'90 分出場')
+assert.equal(simulateExit(1010,1020,800).at(-1).label,'初始停損')
+assert.deepEqual(simulateExit(1500,1508,990).map(e=>e.key),['Entry','Watch','Protect','Exit'])
+assert.equal(simulateExit(1500,1508,990).at(-1).label,'P4 保護出場')
+console.log('TX gold simulation OK')

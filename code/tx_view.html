@@ -103,6 +103,9 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 .toolPanel summary{cursor:pointer;color:#52697c}
 #controls input{min-height:0}
 #bands button{order:1;margin-left:auto}
+#tradeLog:not(:empty){display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:5px 0;font-size:12px}
+#tradeLog button{font-size:12px;padding:3px 7px;min-height:24px;border-radius:5px;background:#fff}
+#tradeLog button:hover{background:#eef5f7}
 #legend{background:#eef5f7;line-height:1.7;overflow-wrap:anywhere}
 #barCount{color:#52697c;font-size:12px}
 @media(max-width:800px){
@@ -284,7 +287,14 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label><input type="checkbox" id="setupC2" checked><b style="color:#ca4900">✕</b> C2 籌碼警訊</label>
    <small>首顆金星進場後淨浮盈曾達 200 點 · 創高但攻擊差縮小 ≥ 40% · 市場掛單連降兩根</small>
   </div>
-  <details><summary>C2 警訊判定</summary><small>日盤首顆金星後下一分鐘開盤模擬做多，成本 8 點。自金星起創新高，與前次最高價所在棒相比，多空攻擊差從正值縮小至少 40%，且市場掛單連續兩次下降。只標持倉期間首次符合的已收盤 3 分 K。橘叉是警訊，實際出場另看停損。金星或其他標記關閉仍會計算。<br>初始停損取前 14 根日盤 ATR × 2.5，最多 200 點。淨浮盈達 500 點後保留最高淨浮盈 70%。滿 60 分鐘淨浮盈不足 30 點即出場，最長 90 分鐘，日盤結束前平倉。</small></details>
+  <div class="flex" id="tradeControls"><b>金星模擬 · V3.3</b>
+   <label><input type="checkbox" id="simEntry" checked><b style="color:#0369a1">▲</b> 進場</label>
+   <label><input type="checkbox" id="simWatch" checked><b style="color:#a16207">◆</b> 浮盈 200</label>
+   <label><input type="checkbox" id="simProtect" checked><b style="color:#7c3aed">■</b> P4 保護</label>
+   <label><input type="checkbox" id="simExtend" checked><b style="color:#087e73">●</b> 延長持有</label>
+   <label><input type="checkbox" id="simExit" checked><b style="color:#be123c">▼</b> 出場</label>
+  </div>
+  <details><summary>模擬交易與 C2 警訊判定</summary><small>日盤首顆金星後下一分鐘開盤模擬做多，成本 8 點。自金星起創新高，與前次最高價所在棒相比，多空攻擊差從正值縮小至少 40%，且市場掛單連續兩次下降。只標持倉期間首次符合的已收盤 3 分 K。橘叉確認後，下一分鐘起將停損提高至至少保留 100 點淨利，跳空按開盤價模擬。浮盈 200 只代表開始觀察 C2。金星或其他標記關閉仍會計算。<br>初始停損取前 14 根日盤 ATR × 2.5，最多 200 點。淨浮盈達 500 點後保留最高淨浮盈 70%。滿 60 分鐘淨浮盈不足 30 點即出場，最長 90 分鐘，日盤結束前平倉。標記開關只影響顯示。點選時間可定位到對應 K 棒。這是歷史模擬，未連接下單。</small></details>
   <details><summary>3 分 K 標記說明</summary><small>金星獨立判定，不受其他門檻影響。日盤 09:00 至 12:42 起算的 3 分 K，多方減空方 ≥ 220 且收低於開，前一棒收盤高於前五棒的第一棒開盤，本棒收盤位於 08:45 至本棒高低區間的 75% 以上。保留後續 60 分鐘供研究。<br>圓點看三分鐘的多方攻擊合計減空方攻擊合計。菱形看棒末市場掛單與日盤前一根連續 3 分 K 的差。紅色為正、綠色為負，達到各自門檻才標記。門檻設 0 可看全部非零變化，缺值略過。兩者獨立判定，不限主散方向、大戶方向或價格漲跌。空心三角形沿用攻擊差門檻，可單獨開啟。多方看收盤減開盤，空方看開盤減收盤。設 5 點包含平盤與反向，設 −1 點只看多方收黑或空方收紅。實心三角形代表金流背離。</small></details>
   <div class="flex" id="divergences"><b>選擇權金流背離 · 日夜盤 3 分 K</b><small id="divStatus"></small></div>
   <details><summary>背離符號與篩選</summary>
@@ -298,6 +308,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 </div>
 <p id="warning" role="status"></p>
 <div id="auditAlert" role="status" hidden></div>
+<div id="tradeLog" aria-label="金星模擬交易時間軸"></div>
 <div id="legend"></div>
 <div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="grips"></div></div>
 <input id="range" type="range" aria-label="移動時間範圍" min="0" value="0" hidden>
@@ -905,7 +916,7 @@ function goldSignal(rows,i){
  }
  return high>low&&4*(r.c-low)>=3*(high-low)
 }
-function c2Warning(bars,minutes,previous=[]){
+function goldTrade(bars,minutes,previous=[]){
  const day=bars.filter(b=>b.session==='day')
  const first=day.findIndex((b,i)=>goldSignal(day,i))
  if(first<0||!day[first+1])return
@@ -918,24 +929,53 @@ function c2Warning(bars,minutes,previous=[]){
  const atr=ranges.reduce((a,b)=>a+b,0)/ranges.length
  const start=day[first].end+60000,entry=day[first+1].o
  const byStamp=new Map(minutes.map(b=>[b.stamp,b]))
- let stop=entry-Math.min(200,Math.ceil(2.5*atr)),peak=0,top=day[first]
- for(let i=first+1;i<day.length&&i<99&&i<first+30;i++){
+ const cost=8,events=[]
+ let stop=entry-Math.min(200,Math.ceil(2.5*atr)),peak=0,top=day[first],warned=false
+ let reason='初始停損'
+ const record=(bar,time,key,label,price,net)=>events.push({bar,time,key,label,price,net})
+ const exit=(bar,time,label,price)=>{
+   record(bar,time,'Exit',label,price,price-entry-cost)
+   return events
+ }
+ for(let i=first+1;i<day.length&&i<=first+30;i++){
    const b=day[i],elapsed=(i-first)*3
-   if(b.stamp!==start+(elapsed-3)*60000)return
+   if(b.stamp!==start+(elapsed-3)*60000)return events
+   if(i===first+1)record(b,start,'Entry','做多',entry)
+   if(elapsed===63&&day[i-1].c-entry-cost<30)return exit(b,b.stamp,'60 分出場',b.o)
    for(let t=b.stamp;t<=b.end;t+=60000){
      const m=byStamp.get(t)
-     if(!m||m.l<=stop)return
-     peak=Math.max(peak,m.h-entry-8)
-     if(peak>=500)stop=Math.max(stop,entry+8+Math.floor(peak*.7))
+     if(!m)return events
+     if(m.l<=stop)return exit(b,t,reason,Math.min(m.o,stop))
+     const high=m.h-entry-cost
+     if(peak<200&&high>=200)record(b,t,'Watch','浮盈達 200')
+     if(peak<500&&high>=500)record(b,t,'Protect','P4 啟動')
+     peak=Math.max(peak,high)
+     if(peak>=500){
+       stop=Math.max(stop,entry+cost+Math.floor(peak*.7))
+       reason='P4 保護出場'
+     }
    }
-   if(elapsed===60&&b.c-entry-8<30)return
-   if(b.h<=top.h)continue
+   const confirmed=b.end+60000
+   if(elapsed===90||i===99)return exit(b,confirmed,elapsed===90?'90 分出場':'日盤收盤',b.c)
+   if(elapsed===60){
+     if(b.c-entry-cost<30)continue
+     record(b,confirmed,'Extend','延長至 90 分')
+   }
+   if(warned||b.h<=top.h)continue
    const before=attackDelta(top),now=attackDelta(b)
    const orders=day.slice(i-2,i+1).map(r=>r.orders?.[2])
    if(peak>=200&&before>0&&now!==null&&now<=before*.6&&orders.every(Number.isFinite)&&
-      orders[0]>orders[1]&&orders[1]>orders[2])return b
+      orders[0]>orders[1]&&orders[1]>orders[2]){
+     warned=true
+     record(b,confirmed,'C2','C2 確認')
+     if(stop<entry+cost+100){
+       stop=entry+cost+100
+       reason='C2 保護出場'
+     }
+   }
    top=b
  }
+ return events
 }
 function setup(r,prev,attackMin,orderMin,moveMax=5){
  const signals=[]
@@ -998,17 +1038,21 @@ function showTool(id){
 const layoutKey='tx-chart-layout-v1'
 const hiddenPanes=new Set(),heights=new Map()
 const panes=()=>[['主圖','price'],...groups]
-let moneySpace=0,attackSpace=0
+let moneySpace=0,attackSpace=0,tradeSpace=0
+const tradeStyles={Entry:['▲','#0369a1'],Watch:['◆','#a16207'],Protect:['■','#7c3aed'],
+ Extend:['●','#087e73'],Exit:['▼','#be123c'],C2:['✕','#ca4900']}
+const tradeKeys=Object.keys(tradeStyles).filter(k=>k!=='C2')
 const baseHeight=k=>heights.get(k)??(k==='price'?182:58)
-const paneHeight=k=>baseHeight(k)+(k==='money'?moneySpace:k==='attack'?attackSpace:0)
+const paneHeight=k=>baseHeight(k)+(k==='money'?moneySpace:k==='attack'?attackSpace:k==='price'?tradeSpace:0)
 const clampHeight=(k,h)=>Math.max(k==='price'?110:58,Math.min(800,Math.round(h)))
 // Keep the original positional settings for background bands and divergences.
-const markInputs=()=>[...$('controls').querySelectorAll('input[type=checkbox]')].filter(c=>!['setupAN','setupBN','setupP','setupPN','setupG','setupC2'].includes(c.id))
+const markInputs=()=>[...$('controls').querySelectorAll('input[type=checkbox]')].filter(c=>!c.id.startsWith('sim')&&!['setupAN','setupBN','setupP','setupPN','setupG','setupC2'].includes(c.id))
 function saveLayout(){
  try{
    localStorage.setItem(layoutKey,JSON.stringify({
      hidden:[...hiddenPanes],heights:Object.fromEntries(heights),session,span:$('span').value,
      thresholds:[$('attackMin')?.valueAsNumber,$('orderMin')?.valueAsNumber],
+     simulation:Object.fromEntries(tradeKeys.map(k=>[k,$('sim'+k).checked])),
      c2:$('setupC2').checked,
      gold:$('setupG').checked,
      lag:{max:$('moveMax').valueAsNumber,long:$('setupP').checked,short:$('setupPN').checked},
@@ -1041,6 +1085,7 @@ function restoreLayout(){
    if(input)input.checked=saved.negative?.[key]??$('setup'+key).checked
  }
  if(Number.isSafeInteger(saved.lag?.max))$('moveMax').value=saved.lag.max
+ for(const k of tradeKeys)$('sim'+k).checked=saved.simulation?.[k]!==false
  $('setupC2').checked=saved.c2!==false
  $('setupG').checked=saved.gold!==false
  $('setupP').checked=saved.lag?.long===true
@@ -1132,13 +1177,15 @@ const divChecks=divTypes.map(([symbol,name,color])=>{
  label.append(check,icon,name);$('divergences').insertBefore(label,$('divStatus'))
  return check
 })
+let tradeEvents=[]
 function refreshSetups(){
  const a=$('attackMin').valueAsNumber,b=$('orderMin').valueAsNumber,limit=$('moveMax').valueAsNumber
  filtered.forEach((r,i)=>{
    r.setup=setup(r,filtered[i-1],a,b,limit)
    if(goldSignal(filtered,i))r.setup.push('G')
  })
- if(priorDay)c2Warning(filtered,all,priorDay)?.setup.push('C2')
+ tradeEvents=priorDay?goldTrade(filtered,all,priorDay)??[]:[]
+ for(const e of tradeEvents)if(e.key==='C2')e.bar.setup.push('C2')
 }
 $('controls').onchange=e=>{
  if(e.target.classList.contains('threshold')){
@@ -1259,6 +1306,40 @@ function drawDivergences(ctx,types,x,edge,radius){
    }
  })
 }
+function renderTradeLog(research){
+ const host=$('tradeLog')
+ for(const k of tradeKeys)$('sim'+k).disabled=!research
+ const events=research?tradeEvents.filter(e=>$(e.key==='C2'?'setupC2':'sim'+e.key).checked):[]
+ const signature=events.map(e=>e.key+e.time+e.label+e.price+e.net).join('|')
+ if(host.dataset.events!==signature){
+   host.dataset.events=signature
+   host.replaceChildren()
+   if(events.length)host.append(node('b','V3.3 模擬'))
+   for(const e of events){
+     const [symbol,color]=tradeStyles[e.key]
+     const button=node('button',symbol+' '+clock(e.time).slice(11)+' '+e.label+
+       (e.price==null?'':' '+fmt(e.price))+(e.net==null?'':'（淨 '+signed(e.net)+' 點）'))
+     button.style.color=color
+     button.onclick=()=>{
+       const index=filtered.findIndex(b=>b.stamp===e.bar.stamp)
+       if(index<0)return
+       const count=Math.min(view.length,40)
+       const start=Math.max(0,Math.min(filtered.length-count,index-Math.floor(count/2)))
+       zoomBars=count
+       displayWindow(start,count,index-start)
+     }
+     host.append(button)
+   }
+ }
+ const byBar=new Map()
+ for(const e of events){
+   if(e.key==='C2')continue
+   if(!byBar.has(e.bar))byBar.set(e.bar,[])
+   byBar.get(e.bar).push(e)
+ }
+ tradeSpace=14*Math.max(0,...Array.from(byBar.values(),list=>list.length))
+ return byBar
+}
 function draw(){
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
  const hasMoney=groups.some(([,k])=>k==='money')
@@ -1273,6 +1354,7 @@ function draw(){
    +Number(divChecks[2].checked)+Number(divChecks[3].checked):0
  moneySpace=stack?Math.ceil(stack*(2*radius+2))+2:0
  attackSpace=period===3&&$('setupC2').checked&&filtered.some(b=>b.setup.includes('C2'))?18:0
+ const tradeMarks=renderTradeLog(period===3&&session!=='night')
  const price=hiddenPanes.has('price')?0:paneHeight('price')
  const bottom=visible.reduce((sum,[,k])=>sum+paneHeight(k),price)
  const w=canvas.clientWidth,h=bottom?bottom+24:60,dpr=window.devicePixelRatio||1
@@ -1318,12 +1400,23 @@ function draw(){
  })
  if(price){
  const headroom=Math.max(18,(research?(attackSpace?45:36):0)+moneySpace+3)
- const y=scale(view.flatMap(r=>[r.l,r.h]),headroom,price-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
+ const y=scale(view.flatMap(r=>[r.l,r.h]),headroom,price-tradeSpace-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
  view.forEach((r,i)=>{
  let color=r.c>=r.o?'#ce4b42':'#00836d',width=bodyWidth
  line(x(i),y(r.h),x(i),y(r.l),color)
  ctx.fillStyle=color;ctx.fillRect(x(i)-width/2,y(Math.max(r.o,r.c)),width,Math.max(1,Math.abs(y(r.o)-y(r.c))))
  ctx.fillStyle=color+'77';ctx.fillRect(x(i)-width/2,price-5,width,-25*r.volume/vol)
+ const marksHere=tradeMarks.get(r)
+ if(marksHere){
+   ctx.save()
+   ctx.textAlign='center'
+   ctx.font='bold '+Math.max(5,Math.min(12,Math.floor(step)))+'px system-ui'
+   marksHere.forEach((e,j)=>{
+     const [symbol,color]=tradeStyles[e.key]
+     text(symbol,x(i),price-34-j*14,color)
+   })
+   ctx.restore()
+ }
  if(events[i].length)drawDivergences(ctx,events[i],x(i),y(r.h)-marks[i].length*(markerSize*1.3+2),radius)
  marks[i].forEach((kind,j)=>drawSetup(ctx,kind,x(i),y(r.h)-j*(markerSize*1.3+2),width))
  })
@@ -1413,6 +1506,12 @@ function draw(){
    $('legend').append(node('span','　較前收 '+signed(change)+' ('+(change>0?'+':'')+(100*change/previous.c).toFixed(2)+'%)'))
  }
  $('legend').append(node('span','　開收差 '+signed(cur.c-cur.o)))
+ for(const e of tradeMarks.get(cur)??[]){
+   const [symbol,color]=tradeStyles[e.key]
+   const tag=node('b','　'+symbol+' '+clock(e.time).slice(11)+' '+e.label+(e.price==null?'':' '+fmt(e.price)))
+   tag.style.color=color
+   $('legend').append(tag)
+ }
  for(const kind of marks[selected]){
    if(kind==='C2'){
      const tag=node('b','　✕ C2 籌碼警訊 · '+clock(cur.end+60000).slice(11,16)+' 確認')
