@@ -132,6 +132,13 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 #tradeLog:not(:empty){display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin:5px 0;font-size:12px}
 #tradeLog button{font-size:12px;padding:3px 7px;min-height:24px;border-radius:5px;background:#fff}
 #tradeLog button:hover{background:#eef5f7}
+#signalReadout{font-size:13px;line-height:1.65;background:#f5f9fb;border-radius:7px;padding:7px 10px;margin:5px 0;min-height:46px;overflow-wrap:anywhere}
+#signalReadout:empty{display:none}
+#signalReadout>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;padding:3px 0}
+#signalReadout>div+div{border-top:1px solid #deeaef}
+#signalReadout span{flex:1 1 320px}
+#signalReadout b{font-weight:650}
+#signalReadout i{display:inline-block;width:12px;height:12px;border:1px solid #0002;border-radius:3px;margin-right:4px}
 #legend{background:#eef5f7;line-height:1.7;overflow-wrap:anywhere}
 #barCount{color:#52697c;font-size:12px}
 @media(max-width:800px){
@@ -359,6 +366,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <div id="legend"></div>
 <div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="grips"></div></div>
 <input id="range" type="range" aria-label="移動時間範圍" min="0" value="0" hidden>
+<div id="signalReadout" aria-label="游標所在 K 棒的標記判定"></div>
 <footer>按 ＋／− 或 Shift 搭配滾輪縮放，左右拖曳圖表平移。各盤自開盤起分組，成交量加總，尾棒可短於設定。攻擊量按棒加總，其餘附圖取棒末值。多分 K 由本機分鐘資料合成。缺分鐘的整棒略過，虛線標示跨盤或中斷，空值不補零。左右鍵逐棒移動。</footer>
 </article>
 <article class="chart-only"><section><h2>K 棒明細</h2><small>游標前後各兩筆 · 時間為台北時間</small></section><div id="detail"></div></article>
@@ -979,23 +987,25 @@ function goldTrade(bars,minutes,previous=[]){
  const cost=8,events=[]
  let stop=entry-Math.min(200,Math.ceil(2.5*atr)),peak=0,top=day[first],warned=false
  let reason='初始停損'
- const record=(bar,time,key,label,price,net)=>events.push({bar,time,key,label,price,net})
- const exit=(bar,time,label,price)=>{
-   record(bar,time,'Exit',label,price,price-entry-cost)
+ const record=(bar,time,key,label,price,net,detail={})=>events.push({
+   bar,time,key,label,price,net,entry,cost,stop,peak,...detail
+ })
+ const exit=(bar,time,label,price,detail)=>{
+   record(bar,time,'Exit',label,price,price-entry-cost,detail)
    return events
  }
  for(let i=first+1;i<day.length&&i<=first+30;i++){
    const b=day[i],elapsed=(i-first)*3
    if(b.stamp!==start+(elapsed-3)*60000)return events
-   if(i===first+1)record(b,start,'Entry','做多',entry)
-   if(elapsed===63&&day[i-1].c-entry-cost<30)return exit(b,b.stamp,'60 分出場',b.o)
+   if(i===first+1)record(b,start,'Entry','做多',entry,null,{atr,signal:day[first]})
+   if(elapsed===63&&day[i-1].c-entry-cost<30)return exit(b,b.stamp,'60 分出場',b.o,{priorClose:day[i-1].c})
    for(let t=b.stamp;t<=b.end;t+=60000){
      const m=byStamp.get(t)
      if(!m)return events
-     if(m.l<=stop)return exit(b,t,reason,Math.min(m.o,stop))
+     if(m.l<=stop)return exit(b,t,reason,Math.min(m.o,stop),{low:m.l,open:m.o})
      const high=m.h-entry-cost
-     if(peak<200&&high>=200)record(b,t,'Watch','浮盈達 200')
-     if(peak<500&&high>=500)record(b,t,'Protect','P4 啟動')
+     if(peak<200&&high>=200)record(b,t,'Watch','浮盈達 200',null,null,{high:m.h,gain:high})
+     if(peak<500&&high>=500)record(b,t,'Protect','P4 啟動',null,null,{high:m.h,gain:high})
      peak=Math.max(peak,high)
      if(peak>=500){
        stop=Math.max(stop,entry+cost+Math.floor(peak*.7))
@@ -1014,7 +1024,7 @@ function goldTrade(bars,minutes,previous=[]){
    if(peak>=200&&before>0&&now!==null&&now<=before*.6&&orders.every(Number.isFinite)&&
       orders[0]>orders[1]&&orders[1]>orders[2]){
      warned=true
-     record(b,confirmed,'C2','C2 確認')
+     record(b,confirmed,'C2','C2 確認',null,null,{top,orders,before,now})
      if(stop<entry+cost+100){
        stop=entry+cost+100
        reason='C2 保護出場'
@@ -1536,6 +1546,94 @@ function renderTradeLog(research){
  tradeSpace=14*Math.max(0,...Array.from(byBar.values(),list=>list.length))
  return byBar
 }
+function tradeExplanation(e){
+ const n=fmt,price=n(e.entry),cost=e.cost
+ switch(e.key){
+ case 'Entry':
+   return '首顆金星 '+clock(e.signal.end+60000).slice(11)+' 確認，下一分鐘開盤 '+price+' 模擬做多。ATR '+e.atr.toFixed(2)+' × 2.5 向上取整，上限 200 點，初始停損 '+n(e.stop)+'。'
+ case 'Watch':
+ case 'Protect':{
+   const start=e.key==='Watch'
+   return '分鐘高 '+n(e.high)+' − 進場 '+price+' − 成本 '+cost+' ＝ 淨浮盈 '+n(e.gain)+' ≥ '+(start?'200 點，開始觀察 C2，尚未移動停損。':'500 點，下一分鐘起保留最高淨浮盈的 70%，初始保護價 '+n(e.entry+cost+Math.floor(e.gain*.7))+'。')
+ }
+ case 'C2':{
+   const pct=((e.before-e.now)*100/e.before).toFixed(1)
+   return '創高時攻擊優勢減弱、掛單連降。最高淨浮盈 '+n(e.peak)+' ≥ 200 點。前高 '+n(e.top.h)+' → 新高 '+n(e.bar.h)+
+     '。攻擊差 '+n(e.before)+' → '+n(e.now)+'（本棒多 '+n(e.bar.attack[0])+' − 空 '+n(e.bar.attack[1])+'），縮小 '+pct+'% ≥ 40%。市場掛單 '+e.orders.map(n).join(' → ')+
+     '。下一分鐘停損線 '+n(Math.max(e.stop,e.entry+cost+100))+'，尚未出場。'
+ }
+ case 'Extend':
+   return '滿 60 分鐘，收 '+n(e.bar.c)+' − 進場 '+price+' − 成本 '+cost+' ＝ '+signed(e.bar.c-e.entry-cost)+' 點 ≥ 30，延長至最長 90 分鐘。'
+ case 'Exit':{
+   let why='持有時間到，按收盤價出場。'
+   if(e.priorClose!=null)why='滿 60 分鐘，收 '+n(e.priorClose)+'，淨浮盈 '+signed(e.priorClose-e.entry-cost)+' 點 < 30，下一分鐘開盤出場。'
+   if(e.low!=null)why=(e.label.startsWith('P4')?'最高淨浮盈 '+n(e.peak)+' 點，保留 70%。':'')+'分鐘低 '+n(e.low)+' ≤ 停損線 '+n(e.stop)+(e.open<e.stop?'，跳空按開盤價出場。':'，觸價出場。')
+   return why+'出場 '+n(e.price)+' − 進場 '+price+' − 成本 '+cost+' ＝ 淨 '+signed(e.net)+' 點。'
+ }
+ }
+}
+function signalRows(rows,i,marks,flows,band,trades,limits){
+ const b=rows[i],prev=rows[i-1],result=[]
+ const add=(title,description,color,fill)=>result.push({title,description,color,fill})
+ const compare=v=>v===0?'> 0':'≥ '+fmt(v)
+ const attack=()=> '多 '+fmt(b.attack[0])+' − 空 '+fmt(b.attack[1])+' ＝ '+signed(attackDelta(b))
+ for(const k of marks){
+   if(k==='C2')continue
+   if(k==='G'){
+     const count=((b.stamp/60000+480)%1440-525)/3
+     const day=rows.slice(i-count,i+1)
+     const lo=Math.min(...day.map(r=>r.l)),hi=Math.max(...day.map(r=>r.h))
+     const open=rows[i-5].o
+     add('★ 高檔強攻收黑',attack()+' ≥ 220。收 '+fmt(b.c)+' < 開 '+fmt(b.o)+'。前 15 分鐘 '+fmt(open)+' → '+fmt(prev.c)+'（'+signed(prev.c-open)+' 點）。日盤低 '+fmt(lo)+'、高 '+fmt(hi)+'，收盤位置 '+((b.c-lo)*100/(hi-lo)).toFixed(1)+'% ≥ 75%。','#956400')
+     continue
+   }
+   const neg=k.endsWith('N'),color=neg?'#007862':'#c43243'
+   if(k[0]==='B'){
+     const old=prev.orders[2],now=b.orders[2]
+     add('◆ 市場掛單'+(neg?'減少':'增加'),'前棒 '+fmt(old)+' → 本棒 '+fmt(now)+'，變化 '+signed(now-old)+'，絕對值 '+fmt(Math.abs(now-old))+' '+compare(limits.orderMin)+'。',color)
+   }else{
+     const diff=attack()+'，差的絕對值 '+fmt(Math.abs(attackDelta(b)))+' '+compare(limits.attackMin)+'。'
+     if(k[0]==='A')add(neg?'● 空方攻擊占優':'● 多方攻擊占優',diff,color)
+     else add(neg?'▽ 空方攻擊、價格未跟上':'△ 多方攻擊、價格未跟上',diff+
+       (neg?'開 '+fmt(b.o)+' − 收 '+fmt(b.c):'收 '+fmt(b.c)+' − 開 '+fmt(b.o))+' ＝ '+signed(neg?b.o-b.c:b.c-b.o)+' 點 ≤ '+limits.moveMax+' 點。',neg?'#125ae2':'#7624bd')
+   }
+ }
+ for(const e of trades){
+   const [symbol,color]=tradeStyles[e.key]
+   add(symbol+' '+clock(e.time).slice(11)+' '+e.label,tradeExplanation(e),color)
+ }
+ if(band>=0){
+   const [retail,large,total]=b.direction
+   add('主散總和底色','棒末散戶 '+signed(retail)+'、大戶 '+signed(large)+'，總和 '+signed(total)+'，符合 '+bands[band][0]+'。','#334c60',bands[band][1])
+ }
+ for(const type of flows){
+   const [symbol,label,color]=divTypes[type], [call,put,mc,mp]=b.money
+   const before=flowSigns(prev.money)[Math.max(0,type-1)]
+   const pair=(a,z)=>'買權 '+fmt(a)+' − 賣權 ('+fmt(z)+') ＝ '+signed(a-z)
+   const values=type<2?'全市場 '+pair(call,put)+'，主力 '+pair(mc,mp):
+     '全市場 '+signed(type===2?call:put)+'，主力 '+signed(type===2?mc:mp)
+   add(symbol+' '+label,values+'，兩者正負相反。'+(before?'本棒背離方向對調。':'本棒開始背離。')+
+     (limits.studyOnly?'通過同類間隔及距收盤 30 分鐘篩選。':''),color)
+ }
+ return result
+}
+function renderSignalReadout(rows,i,marks,flows,band,trades){
+ const host=$('signalReadout')
+ const list=signalRows(rows,i,marks,flows,band,trades,{
+   attackMin:$('attackMin').valueAsNumber,orderMin:$('orderMin').valueAsNumber,
+   moveMax:$('moveMax').valueAsNumber,studyOnly:$('studyOnly').checked
+ })
+ host.replaceChildren(node('small',barTime(rows[i])+(list.length?' · 標記判定':' · 此棒沒有已開啟的標記')))
+ for(const item of list){
+   const row=node('div',''),name=node('b',item.title)
+   name.style.color=item.color
+   if(item.fill){
+     const chip=node('i','');chip.style.background=item.fill;name.prepend(chip)
+   }
+   row.append(name,node('span',item.description))
+   host.append(row)
+ }
+}
 function draw(){
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
  const hasMoney=groups.some(([,k])=>k==='money')
@@ -1569,6 +1667,7 @@ function draw(){
  canvas.style.height=h+"px";canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr)
  ctx.font='12px system-ui';ctx.fillStyle='#496177'
  $('detail').replaceChildren();$('legend').replaceChildren()
+ if(!bottom||!view.length)$('signalReadout').replaceChildren()
  renderGuide()
  $('grips').hidden=!view.length
  if(view.length)positionGrips()
@@ -1706,34 +1805,11 @@ function draw(){
    $('legend').append(node('span','　較前收 '+signed(change)+' ('+(change>0?'+':'')+(100*change/previous.c).toFixed(2)+'%)'))
  }
  $('legend').append(node('span','　開收差 '+signed(cur.c-cur.o)))
- for(const e of tradeMarks.get(cur)??[]){
-   const [symbol,color]=tradeStyles[e.key]
-   const tag=node('b','　'+symbol+' '+clock(e.time).slice(11)+' '+e.label+(e.price==null?'':' '+fmt(e.price)))
-   tag.style.color=color
-   $('legend').append(tag)
- }
- for(const kind of marks[selected]){
-   if(kind==='C2'){
-     const tag=node('b','　✕ C2 籌碼警訊 · '+clock(cur.end+60000).slice(11,16)+' 確認')
-     tag.style.color='#ca4900'
-     $('legend').append(tag)
-     continue
-   }
-   if(kind==='G'){
-     const star=node('b','　★ 高檔強攻收黑')
-     star.style.color='#996400'
-     $('legend').append(star)
-     continue
-   }
-   if(kind[0]!=='P')continue
-   const tag=node('b',kind==='P'?'　△ 多方攻擊、價格未跟上':'　▽ 空方攻擊、價格未跟上')
-   tag.style.color=kind==='P'?'#7624bd':'#125ae2'
-   $('legend').append(tag)
- }
- for(const type of events[selected]){
-   const [symbol,label,color]=divTypes[type],tag=node('b','　'+symbol+' '+label)
-   tag.style.color=color;$('legend').append(tag)
- }
+ const at=Number($('range').value)+selected
+ const band=bandIndex(cur.direction?.[2])
+ const enabledBand=bandHeight&&bandChecks[band]?.checked?band:-1
+ const trades=tradeEvents.filter(e=>e.bar===cur&&(e.key==='C2'?marks[selected].includes('C2'):tradeMarks.get(cur)?.includes(e)))
+ renderSignalReadout(filtered,at,marks[selected],events[selected],enabledBand,trades)
  let table=document.createElement('table'),head=table.insertRow()
  for(let label of ['時間','收盤','量',...groups.map(g=>g[0])])head.append(node('th',label))
  view.slice(Math.max(0,selected-2),selected+3).forEach(r=>{

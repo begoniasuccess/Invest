@@ -331,3 +331,26 @@ assert.match(notes.setupP[1],/-1/)
 assert.match(notes.setupG[1],/220/)
 assert.match(markerNotes({attackMin:0,orderMin:0,moveMax:5}).setupB[1],/大於 0/)
 console.log('TX marker guide OK')
+
+const explain=new Function('fmt','signed','clock','flowSigns','attackDelta','bands','divTypes','tradeStyles',`
+ ${script.slice(script.indexOf('function tradeExplanation('),script.indexOf('function draw('))}
+ return signalRows
+`)(String,String,String,()=>[0,0,0],b=>b.attack[0]-b.attack[1],
+ [['positive','red']],[['▲','net','purple'],null,['○','call','blue']],{C2:['✕','orange'],Exit:['▼','red']})
+const limits={attackMin:123,orderMin:50,moveMax:-1,studyOnly:true}
+const hoverBars=[{orders:[0,0,90]},{
+ attack:[110,250],orders:[0,0,30],o:100,c:102,direction:[2010,4,2014],money:[20,50,-4,-10]
+}]
+const readout=explain(hoverBars,1,['AN','PN','BN'],[0,2],0,[],limits)
+assert.equal(readout.length,6)
+assert.match(readout[0].description,/140 ≥ 123/)
+assert.match(readout[1].description,/-2 點 ≤ -1/)
+assert.match(readout[2].description,/60 ≥ 50/)
+assert.match(readout[3].description,/2014/)
+assert.match(readout[4].description,/-30.*6.*30 分鐘/)
+assert.match(readout[5].description,/20.*-4/)
+assert.deepEqual(explain(hoverBars,1,[],[],-1,[],limits),[])
+const warn=goldTrade(c2Bars,c2Bars.flatMap(b=>[0,1,2].map(i=>({...b,stamp:b.stamp+i*60000})))).at(-1)
+assert.match(explain(c2Bars,7,['C2'],[],-1,[warn],limits)[0].description,/300 → 180.*40.0%.*95 → 94 → 93/)
+assert.match(explain([next],0,[],[],-1,[closed],limits)[0].description,/1108.*100 點/)
+console.log('TX hover explanations OK')
