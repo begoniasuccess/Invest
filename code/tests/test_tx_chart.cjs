@@ -24,7 +24,7 @@ assert.equal(aggregate([...day.slice(0,2),day[1],...day.slice(3)],3).length,99)
 assert.equal(aggregate(day.slice(0,-1),7).length,42)
 console.log('TX chart aggregation OK')
 
-const {bandIndex,setup,goldSignal}=new Function(script.slice(script.indexOf('function bandIndex('),script.indexOf('const hiddenPanes'))+';return {bandIndex,setup,goldSignal}')()
+const {bandIndex,setup,goldSignal,c2Warning}=new Function(script.slice(script.indexOf('function bandIndex('),script.indexOf('const hiddenPanes'))+';return {bandIndex,setup,goldSignal,c2Warning}')()
 assert.deepEqual([null,undefined,0,2000,-2000,2001,-2001,4000,-4000,4001,-4001].map(bandIndex),
  [-1,-1,-1,-1,-1,0,1,0,1,2,3])
 const inputs=day.slice(0,3).map((r,i)=>({...r,attack:[[210,90],[280,130],[170,170]][i],
@@ -81,7 +81,7 @@ const buttons=panels.map(key=>({
 controls.toolTabs={querySelectorAll:()=>buttons}
 for(const key of panels)controls[key]={hidden:true}
 controls.moveMax={valueAsNumber:-1}
-const marks=['setupA','setupAN','setupB','setupBN','setupP','setupPN','setupG','studyOnly'].map(id=>controls[id]={id,checked:false})
+const marks=['setupA','setupAN','setupB','setupBN','setupP','setupPN','setupG','setupC2','studyOnly'].map(id=>controls[id]={id,checked:false})
 const layout=new Function('localStorage','$',`
  let session='all',groups=[['主散方向','direction']]
  ${script.slice(script.indexOf('function showTool('),script.indexOf('function paneControls('))}
@@ -101,6 +101,7 @@ assert.equal(controls.setupB.checked,true)
 assert.equal(controls.setupBN.checked,true)
 assert.equal(controls.setupAN.checked,false)
 assert.equal(controls.setupG.checked,true)
+assert.equal(controls.setupC2.checked,true)
 controls.setupG.checked=false
 controls.setupP.checked=true
 controls.setupBN.checked=false
@@ -116,6 +117,12 @@ layout.restoreLayout()
 assert.equal(layout.paneHeight('direction'),155)
 assert.equal(controls.setupP.checked,true)
 assert.equal(controls.setupG.checked,false)
+assert.equal(controls.setupC2.checked,true)
+controls.setupC2.checked=false
+layout.saveLayout()
+controls.setupC2.checked=true
+layout.restoreLayout()
+assert.equal(controls.setupC2.checked,false)
 assert.equal(controls.moveMax.value,-1)
 assert.equal(controls.setupBN.checked,false)
 assert.equal(controls.setupAN.checked,true)
@@ -243,3 +250,21 @@ for(const change of [{attack:[239,20]},{c:102},{o:103},{session:'night'},{h:105}
 }
 goldBars[4].c=101
 assert.equal(goldSignal(goldBars,5),false)
+
+assert.deepEqual(plotKeys.filter(k=>setupApplies('C2',k)),['attack','orders'])
+const c2Bars=goldBars.slice(0,8).map((b,i)=>({...b,setup:[],o:1000,c:1010,h:1020,l:970,
+ attack:[0,0],orders:[0,0,100-i]}))
+Object.assign(c2Bars[5],{o:1030,h:1030,c:1020,attack:[240,20]})
+Object.assign(c2Bars[6],{h:1206,attack:[300,0]})
+Object.assign(c2Bars[7],{h:1208,attack:[180,0]})
+const c2Minutes=c2Bars.flatMap(b=>[0,1,2].map(i=>({...b,stamp:b.stamp+i*60000})))
+assert.equal(c2Warning(c2Bars,c2Minutes),c2Bars[7])
+for(const change of [{orders:[0,0,94]},{orders:[0,0,null]},{attack:[181,0]},{attack:[null,0]},{h:1207}]){
+ const bars=c2Bars.slice()
+ bars[7]={...bars[7],...change}
+ assert.equal(c2Warning(bars,c2Minutes.map(m=>m.stamp>=bars[7].stamp?{...m,...change}:m)),undefined)
+}
+assert.equal(c2Warning(c2Bars,c2Minutes.slice(0,-1)),undefined)
+c2Minutes[18].l=800
+assert.equal(c2Warning(c2Bars,c2Minutes),undefined)
+console.log('TX C2 warning OK')
