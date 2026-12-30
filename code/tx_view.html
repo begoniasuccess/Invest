@@ -35,6 +35,16 @@ button:disabled{opacity:.4;cursor:default}
 #dateChoices label{display:flex;align-items:center;gap:6px;cursor:pointer}
 #dateChoices input{min-height:0;accent-color:#116d68}
 #dateStatus{color:#116d68;font-size:13px}
+#favPanel{background:#f6f9fb;padding:12px 14px;border:1px solid #dbe6ec;border-radius:8px;font-size:13px}
+#favToggle.saved,#favPanel .saved{background:#fff7df;color:#875b08;border-color:#ead397}
+#favToggle[aria-expanded=true],#favSave{background:#126b64;color:white;border-color:#126b64}
+#favList{max-height:260px;overflow:auto}
+#favList .toolset{border-bottom:1px solid #dde7eb;padding:6px 0}
+#favList .browse{flex:1;min-width:120px;text-align:left;overflow-wrap:anywhere;color:#126b64;font-weight:600}
+#favList .browse.active{background:#e0f3ef;border-color:#82beb6}
+#favForm{margin-top:10px}
+#favName{max-width:100%}
+#favNote{color:#96521b}
 #dateToggle[aria-expanded=true],#findDays{background:#126b64;color:white}
 #levelManager{margin:5px 0;font-size:13px;color:#32566b}
 #levelManager summary{cursor:pointer;width:fit-content;font-weight:600}
@@ -276,6 +286,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
   <select id="day" aria-label="已入庫交易日"></select>
   <button id="newer" aria-label="下一交易日" title="下一交易日">›</button>
   <button id="latest" title="最新入庫日">最新</button>
+ <button id="favToggle" aria-controls="favPanel" aria-expanded="false">☆ 收藏</button>
  <button id="dateToggle" aria-controls="dateFilter" aria-expanded="false">按標記找日期</button>
  <button id="allDays" hidden>全部日期</button>
  <button id="cancelFind" hidden>取消查找</button>
@@ -284,6 +295,16 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
  <div id="chartRefresh" class="toolset push"></div>
 </div>
 <div id="dateStatus" role="status"></div>
+<div id="favPanel" hidden>
+ <div class="flex"><b id="favTitle">收藏交易日</b><small>點分類名稱瀏覽，按星號加入或移除當日。收藏保存在此瀏覽器。</small></div>
+ <div id="favList"></div>
+ <form class="toolset" id="favForm">
+  <input id="favName" aria-label="收藏分類名稱" placeholder="新分類名稱" maxlength="40" required autocomplete="off">
+  <button id="favSave">建立並收藏當日</button>
+  <button type="button" id="favCancel" hidden>取消改名</button>
+  <span id="favNote" role="status"></span>
+ </form>
+</div>
 <div id="dateFilter" hidden>
  <div class="flex"><b>查找有標記的交易日</b>
  <select id="dateMode" aria-label="標記符合方式"><option value="any">任一符合</option><option value="all">同日全部符合</option></select>
@@ -886,6 +907,125 @@ function dayOptions(rows,preferred){
  $('older').disabled=ix<0||ix===rows.length-1
  $('latest').disabled=!rows.length
 }
+const favoriteKey='tx-chart-favorites-v1'
+let favorites=[],activeFolder=null,renaming=null
+function favoriteDays(rows,folder){
+ const saved=new Set(folder.days)
+ return rows.filter(r=>saved.has(r.trade_date)).sort((a,b)=>b.trade_date.localeCompare(a.trade_date))
+}
+function readFavorites(){
+ const rows=JSON.parse(localStorage.getItem(favoriteKey)||'[]')
+ if(!Array.isArray(rows)||!rows.every(f=>typeof f?.name==='string'&&Array.isArray(f.days)&&
+   f.days.every(d=>typeof d==='string')))throw Error('收藏格式錯誤')
+ return rows
+}
+function saveFavorites(next,folder=activeFolder){
+ try{
+   if(JSON.stringify(readFavorites())!==JSON.stringify(favorites)){
+     $('favNote').textContent='其他分頁已變更收藏，請重新開啟收藏面板。'
+     return
+   }
+   localStorage.setItem(favoriteKey,JSON.stringify(next))
+ }catch{
+   $('favNote').textContent='無法儲存，請確認瀏覽器允許本機儲存及剩餘空間。'
+   return
+ }
+ favorites=next
+ editFolder(null)
+ if(activeFolder)browseFolder(folder,false)
+ renderFavorites()
+}
+function editFolder(name){
+ renaming=name
+ $('favName').value=name||''
+ $('favSave').textContent=name?'儲存名稱':'建立並收藏當日'
+ $('favCancel').hidden=!name
+ $('favNote').textContent=''
+ if(name)$('favName').select()
+}
+function browseFolder(name,close=true){
+ const folder=favorites.find(f=>f.name===name)
+ const rows=folder?favoriteDays(dates,folder):[]
+ const day=$('day').value
+ if(!rows.length){
+   resetDates('分類內沒有可瀏覽的交易日，已回到全部日期。')
+   return
+ }
+ stopFinding()
+ dateSearch=null
+ activeFolder=name
+ dayOptions(rows,day)
+ $('allDays').hidden=false
+ $('latest').title='分類內最新交易日'
+ $('dateStatus').textContent='★ '+name+' · '+rows.length+' 個交易日'
+ if(close)toggleFavorites(false)
+ if(loadedDay!==$('day').value||day!==$('day').value)loadDay()
+ else draw()
+}
+function renderFavorites(){
+ const day=$('day').value,list=$('favList')
+ const count=favorites.filter(f=>f.days.includes(day)).length
+ $('favToggle').textContent=count?'★ 已收藏 '+count:'☆ 收藏'
+ $('favToggle').classList.toggle('saved',count>0)
+ $('favTitle').textContent='收藏交易日 · '+day
+ list.replaceChildren()
+ for(const f of favorites){
+   const saved=f.days.includes(day),rows=favoriteDays(dates,f)
+   const row=node('div','','toolset')
+   const star=node('button',saved?'★ 移除當日':'☆ 加入當日',saved?'saved':'')
+   star.disabled=!day
+   star.setAttribute('aria-pressed',String(saved))
+   star.onclick=()=>saveFavorites(favorites.map(item=>item!==f?item:{
+     name:f.name,days:saved?f.days.filter(d=>d!==day):[...f.days,day]
+   }))
+   const browse=node('button',f.name+' · '+rows.length+' 日','browse')
+   browse.disabled=!rows.length
+   browse.classList.toggle('active',activeFolder===f.name)
+   browse.onclick=()=>browseFolder(f.name)
+   const rename=node('button','改名'),remove=node('button','刪除分類')
+   rename.onclick=()=>editFolder(f.name)
+   remove.onclick=()=>{
+     if(confirm('刪除「'+f.name+'」及其中 '+f.days.length+' 筆收藏？其他分類及行情資料會保留。'))
+       saveFavorites(favorites.filter(item=>item!==f),activeFolder===f.name?null:activeFolder)
+   }
+   row.append(star,browse,rename,remove)
+   list.append(row)
+ }
+}
+function toggleFavorites(open){
+ $('favPanel').hidden=!open
+ $('favToggle').setAttribute('aria-expanded',String(open))
+ if(open){
+   $('dateFilter').hidden=true
+   $('dateToggle').setAttribute('aria-expanded','false')
+   editFolder(null)
+   try{favorites=readFavorites()}catch{$('favNote').textContent='無法讀取收藏，請確認瀏覽器儲存設定。'}
+   renderFavorites()
+   if(!favorites.length)$('favName').focus()
+ }
+}
+function initFavorites(){
+ try{favorites=readFavorites()}catch{}
+ $('favToggle').onclick=()=>toggleFavorites($('favPanel').hidden)
+ $('favCancel').onclick=()=>editFolder(null)
+ $('favForm').onsubmit=e=>{
+   e.preventDefault()
+   const name=$('favName').value.trim(),day=$('day').value
+   if(!name||favorites.some(f=>f.name===name&&name!==renaming)){
+     $('favNote').textContent=name?'已有同名分類。':'請輸入分類名稱。'
+     return
+   }
+   if(renaming)saveFavorites(favorites.map(f=>f.name===renaming?{...f,name}:f),activeFolder===renaming?name:activeFolder)
+   else if(day)saveFavorites([...favorites,{name,days:[day]}])
+ }
+ window.addEventListener('storage',e=>{
+   if(e.key!==favoriteKey&&e.key!==null)return
+   try{favorites=readFavorites()}catch{return}
+   editFolder(null)
+   if(activeFolder)browseFolder(activeFolder,false)
+   renderFavorites()
+ })
+}
 async function chartRefresh(){
  const active=dateSearch
  stopFinding()
@@ -897,7 +1037,14 @@ async function chartRefresh(){
  try{
   dates=await api('./chart-days')
   const old=chooseDay(dates,$('day').value,params.get('day'),lastView.day)
-  if(!active||!dates.length)dayOptions(dates,old)
+  if(activeFolder){
+    const folder=favorites.find(f=>f.name===activeFolder)
+    const rows=folder?favoriteDays(dates,folder):[]
+    if(rows.length){
+      dayOptions(rows,old)
+      $('dateStatus').textContent='★ '+activeFolder+' · '+rows.length+' 個交易日'
+    }else{activeFolder=null;dayOptions(dates,old)}
+  }else if(!active||!dates.length)dayOptions(dates,old)
   $('sync').textContent='檢視更新 '+clock(Date.now())
   if(!dates.length){$('error').textContent='尚無已入庫的分鐘資料';return}
   if(active&&dateSearch===active)await findDays(active)
@@ -905,11 +1052,12 @@ async function chartRefresh(){
  }catch{fail()}
  finally{
    $('dateToggle').disabled=$('findDays').disabled=$('refresh').disabled=false
-   $('allDays').hidden=!dateSearch
+   $('allDays').hidden=!dateSearch&&!activeFolder
  }
 }
 async function loadDay(){
  const id=++seq,day=$('day').value
+ renderFavorites()
  if(!day)return
  try{
  const ix=dates.findIndex(r=>r.trade_date===day)
@@ -1553,11 +1701,13 @@ function stopFinding(){
 }
 function resetDates(message=''){
  stopFinding()
+ activeFolder=null
  dateSearch=null
  $('dateStatus').textContent=message
  $('allDays').hidden=true
  $('latest').title='最新入庫日'
  dayOptions(dates,$('day').value)
+ renderFavorites()
  draw()
 }
 function searchSettings(){
@@ -1612,6 +1762,7 @@ async function findDays(query){
      await loadDay()
      return
    }
+   activeFolder=null
    dateSearch=query
    dayOptions(hits,$('day').value)
    $('allDays').hidden=false
@@ -1646,6 +1797,7 @@ function initDateSearch(){
    $('dateChoices').append(group)
  }
  $('dateToggle').onclick=()=>{
+   toggleFavorites(false)
    const panel=$('dateFilter')
    panel.hidden=!panel.hidden
    $('dateToggle').setAttribute('aria-expanded',String(!panel.hidden))
@@ -2285,6 +2437,7 @@ if(charts){
  restoreLayout()
  initMarkers()
  initDateSearch()
+ initFavorites()
  for(const [name,key] of allGroups)$('guideSelect').add(new Option(name,key))
  $('guideSelect').onchange=e=>{e.stopPropagation();renderGuide()}
  $('toolTabs').onclick=e=>{

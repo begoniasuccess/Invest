@@ -218,6 +218,32 @@ const days=['23','22','21'].map(trade_date=>({trade_date}))
 assert.equal(chooseDay(days,'','21','22'),'21')
 assert.equal(chooseDay(days,'',null,'22'),'22')
 assert.equal(chooseDay(days,'',null,'20'),'23')
+{
+ const disk=new Map()
+ const open=()=>new Function('localStorage',`
+   const note={}
+   const $=()=>note
+   function editFolder(){}
+   function renderFavorites(){}
+   ${script.slice(script.indexOf('const favoriteKey='),script.indexOf('function editFolder('))}
+   favorites=readFavorites()
+   return {favoriteDays,readFavorites,saveFavorites,note}
+ `)({getItem:k=>disk.get(k),setItem:(k,v)=>disk.set(k,v)})
+ const first=open(),stale=open()
+ const folders=[{name:'甲',days:['21','23','20']},{name:'乙',days:['23']}]
+ first.saveFavorites(folders)
+ const reopened=open()
+ assert.deepEqual(reopened.readFavorites(),folders)
+ const subset=reopened.favoriteDays([...days].reverse(),folders[0])
+ assert.deepEqual(subset.map(r=>r.trade_date),['23','21'])
+ assert.equal(chooseDay(subset,'22'),'23')
+ assert.equal(chooseDay(subset,'21'),'21')
+ assert.equal(reopened.favoriteDays(days,{days:[]}).length,0)
+ stale.saveFavorites([])
+ assert.match(stale.note.textContent,/其他分頁/)
+ assert.deepEqual(first.readFavorites(),folders)
+ console.log('TX favorite folders OK')
+}
 console.log('TX zoom and date preference OK')
 
 const setupApplies=new Function(script.slice(script.indexOf('function setupApplies('),script.indexOf('function drawSetup('))+';return setupApplies')()
