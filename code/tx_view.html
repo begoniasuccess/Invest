@@ -424,7 +424,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
  <label><input type="checkbox" id="autoPN" checked>▽ 空方攻擊、價格未跟上</label>
  <button id="resetAuto">還原當日自動畫線</button>
 </div>
-<small>取日盤 13:00 前每根符合條件的 3 分 K 高低點，套用目前門檻。手動畫線與修改按交易日保存在此瀏覽器。主散方向 ±2,000、±4,000 固定線不可編輯。</small>
+<small>日盤 13:00 前符合條件的 3 分 K 收完後，高低線從該棒往右延伸。手動畫線與修改按交易日保存在此瀏覽器。主散方向 ±2,000、±4,000 固定線不可編輯。</small>
 <span id="lineWarning" role="status"></span>
 <div id="levelList"></div></details>
 <div id="legend"></div>
@@ -1955,15 +1955,20 @@ const levelKey='tx-chart-levels-v1:'
 let lineState={manual:{},edits:{}},autoLines=[],lineSettings=''
 let yesterdayClose=null,closeReview=false,hoverY=null
 $('plot').onpointerleave=()=>{hoverY=null;draw()}
+function levelStart(item){
+ if(!item?.confirmedAt||item.confirmedAt<view[0].stamp)return left
+ const index=view.findIndex(bar=>bar.end>=item.confirmedAt)
+ return left+(index+.5)*step
+}
 function drawLevels(axes,right){
  for(const axis of axes){
    const {key,y,low,high}=axis
    const lines=visibleLevels(key)
-   function rule(value,color,dash,label,width=1){
+   function rule(value,color,dash,label,width=1,start=left){
      const py=y(value)
      ctx.lineWidth=width
      ctx.strokeStyle=color;ctx.setLineDash(dash)
-     ctx.beginPath();ctx.moveTo(left,py);ctx.lineTo(right,py);ctx.stroke()
+     ctx.beginPath();ctx.moveTo(start,py);ctx.lineTo(right,py);ctx.stroke()
      ctx.lineWidth=1
      ctx.setLineDash([])
      if(label){
@@ -1984,7 +1989,7 @@ function drawLevels(axes,right){
    for(const item of lines){
      const {value,color,style,width}=item
      if(value<low||value>high)continue
-     rule(value,color,levelDashes[style],null,width)
+     rule(value,color,levelDashes[style],null,width,levelStart(item))
      labels.push(item)
    }
    // Keep the last candles visible. Stack close prices inside the axis gutter.
@@ -2003,7 +2008,7 @@ function drawLevels(axes,right){
    const hit=hoverY==null?null:levelAt(axis,hoverY,lines)
    if(hit){
      const {value,match}=hit
-     rule(value,'#273e5488',[4,4])
+     rule(value,'#273e5488',[4,4],null,1,levelStart(match))
      levelButton.hidden=false
      levelButton.style.top=y(value)+'px'
      levelButton.title=match?'移除水平線':'新增水平線'
@@ -2037,7 +2042,7 @@ function attackLevels(bars,attackMin,moveMax){
    for(const edge of ['h','l']){
      if(!Number.isFinite(bar[edge]))continue
      const high=edge==='h',bull=kind==='P'
-     result.push({source:bar.stamp+'/'+kind+'/'+edge,kind,
+     result.push({source:bar.stamp+'/'+kind+'/'+edge,kind,confirmedAt:bar.end,
        label:(bull?'△ ':'▽ ')+time+(high?' 高點':' 低點'),value:bar[edge],
        color:high===bull?'#d74343':'#828c98',style:'solid',width:1})
    }
@@ -2047,7 +2052,7 @@ function attackLevels(bars,attackMin,moveMax){
 function visibleLevels(key){
  const manual=lineState.manual[key]||[]
  if(key!=='price'||session==='night')return manual
- const generated=autoLines.filter(l=>$('auto'+l.kind).checked&&lineState.edits[l.source]!==null)
+ const generated=autoLines.filter(l=>l.confirmedAt<=view.at(-1)?.end&&$('auto'+l.kind).checked&&lineState.edits[l.source]!==null)
    .map(l=>({...l,...lineState.edits[l.source]}))
  return [...generated,...manual]
 }
@@ -2055,9 +2060,12 @@ function refreshLevels(){
  if(!loadedDay)return
  const min=$('attackMin').valueAsNumber,move=$('moveMax').valueAsNumber
  const signature=[min,move,session].join('/')
- if(signature===lineSettings)return
- lineSettings=signature
- autoLines=attackLevels(aggregate(all.filter(r=>r.session==='day'),3),min,move)
+ if(signature===lineSettings){
+   if(listedAutoCount===availableAutoCount())return
+ }else{
+   lineSettings=signature
+   autoLines=attackLevels(aggregate(all.filter(r=>r.session==='day'),3),min,move)
+ }
  renderLevelList()
 }
 function loadLevels(){
@@ -2101,7 +2109,12 @@ function initLevels(){
    updateLevels()
  }
 }
+let listedAutoCount=0
+function availableAutoCount(){
+ return autoLines.filter(l=>l.confirmedAt<=view.at(-1)?.end).length
+}
 function renderLevelList(){
+ listedAutoCount=availableAutoCount()
  const list=$('levelList')
  const scroll=list.scrollTop
  list.replaceChildren()

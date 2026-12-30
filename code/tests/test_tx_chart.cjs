@@ -21,12 +21,14 @@ const rows=night.concat(day)
  ${script.slice(script.indexOf('function attackDelta('),script.indexOf('function goldSignal('))}
  ${script.slice(script.indexOf('function setup('),script.indexOf('const divTypes='))}
  const allGroups=[['主散方向','direction']]
- let loadedDay='Monday'
+ let loadedDay='Monday',view=[]
+ const step=10
  ${script.slice(script.indexOf('function previousSession('),script.indexOf('let left,step'))}
  ${script.slice(script.indexOf('function attackLevels('),script.indexOf('function setupApplies('))}
  const axis={key:'price',low:100,high:200,top:10,height:100,y:v=>210-v}
  function draw(){drawLevels([axis],500)}
- return {sessionClose,closeLabel,levelAt,visibleLevels,directionGuides,attackLevels,
+ return {sessionClose,closeLabel,levelAt,visibleLevels,directionGuides,attackLevels,levelStart,
+   window(bars){view=bars;renderLevelList()},
    setAuto(lines){autoLines=lines;renderLevelList()},
    manual(key,value){lineState.manual[key]=[{value,color:'#2679ac',style:'solid',width:1}];updateLevels()},
    move(y){hoverY=y;draw()},switchDay(d){loadedDay=d;loadLevels();renderLevelList();draw()}}
@@ -69,6 +71,21 @@ const rows=night.concat(day)
  assert.equal(test.attackLevels(candles,221,5).length,0)
  assert.equal(test.attackLevels(candles,220,-1).length,0)
  test.setAuto(lines)
+ test.window([{stamp:candles[0].stamp,end:candles[0].end-60000}])
+ assert.equal(list.rows.length,0)
+ assert.equal(test.visibleLevels('price').length,0)
+ test.window(candles.slice(0,1))
+ assert.equal(list.rows.length,2)
+ assert.equal(test.levelStart(lines[0]),5)
+ test.window(candles.slice(1))
+ assert.equal(test.levelStart(lines[0]),0)
+ assert.equal(test.levelStart(lines[2]),5)
+ test.window(candles)
+ assert.equal(test.levelStart(lines[2]),15)
+ assert.equal(test.levelStart({value:140}),0)
+ test.window(day.slice(249,252).map(r=>({...r,end:r.stamp})))
+ assert.equal(test.levelStart(lines[0]),25)
+ test.window(candles)
  const edit=list.rows[0]
  edit.items[0].items[0].valueAsNumber=155
  edit.items[1].value='#009966';edit.items[2].value='dash';edit.items[3].value='3'
