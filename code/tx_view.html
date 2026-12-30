@@ -336,7 +336,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label>順向漲跌 ≤ <input id="ruleMove" type="number" required> 點</label>
    <label><input id="ruleStudy" type="checkbox">金流套用 30 分鐘篩選</label>
   </div>
-  <small>門檻只影響攻擊與掛單標記。金星及模擬交易沿用固定規則。儲存後自動補齊歷史與新日期，保留原收藏並略過手動移除的日期。</small>
+  <small>門檻只影響攻擊與掛單標記。修改條件後，會加入符合日期並移除不再符合的自動收藏。手動收藏一律保留，手動移除的日期不會加回。</small>
   <div class="flex"><button type="submit">儲存並啟用</button><button type="button" id="ruleCancel">取消</button><span id="ruleError" role="alert"></span></div>
  </form>
 </div>
@@ -975,13 +975,7 @@ function saveFavorites(next,folder=activeFolder,background=false){
  }
  favorites=next
  if(!background)editFolder(null)
- if(activeFolder){
-   if(background){
-     const rows=favoriteDays(dates,next.find(f=>f.name===activeFolder))
-     dayOptions(rows,$('day').value)
-     $('dateStatus').textContent='★ '+activeFolder+' · '+rows.length+' 個交易日'
-   }else browseFolder(folder,false)
- }
+ if(activeFolder)browseFolder(folder,false)
  renderFavorites()
  return true
 }
@@ -1021,7 +1015,8 @@ function toggleFavoriteDay(folder,day){
    const excluded=new Set(folder.attackRule.excluded)
    if(remove)excluded.add(day)
    else excluded.delete(day)
-   next.attackRule={...folder.attackRule,excluded:[...excluded]}
+   next.attackRule={...folder.attackRule,excluded:[...excluded],
+     autoDays:(folder.attackRule.autoDays||[]).filter(d=>d!==day)}
  }
  return next
 }
@@ -1050,6 +1045,16 @@ function renderFavorites(){
        saveFavorites(favorites.filter(item=>item!==f),activeFolder===f.name?null:activeFolder)
    }
    row.append(star,browse)
+   if(saved&&f.attackRule){
+     if(f.attackRule.autoDays?.includes(day)){
+       const pin=node('button','轉為手動收藏')
+       pin.title='這天是自動加入的。轉為手動後，修改條件仍會保留。'
+       pin.onclick=()=>saveFavorites(favorites.map(item=>item!==f?item:{
+         ...f,attackRule:{...f.attackRule,autoDays:f.attackRule.autoDays.filter(d=>d!==day)}
+       }))
+       row.append(pin)
+     }else row.append(node('small','手動保留'))
+   }
    const configure=node('button',f.attackRule?'編輯條件':'設定自動收藏')
    configure.onclick=()=>openRule(f)
    row.append(configure)
@@ -1168,7 +1173,8 @@ function initRuleForm(){
    }
    const prior=folder?.attackRule
    const same=prior&&JSON.stringify(folderRule(folder))===JSON.stringify(criteria)
-   const attackRule={enabled:true,criteria,checked:same?prior.checked:{},excluded:prior?.excluded||[]}
+   const attackRule={enabled:true,criteria,checked:same?prior.checked:{},excluded:prior?.excluded||[],
+     autoDays:prior?.autoDays||[]}
    const next=create?[...favorites,{name,days:[],attackRule}]:favorites.map(f=>f===folder?{...f,attackRule}:f)
    if(!saveFavorites(next))return
    $('ruleForm').hidden=true
@@ -1182,11 +1188,20 @@ function mergeAttackResults(folder,results){
  const rule=folder.attackRule
  if(!rule?.enabled)return folder
  const days=new Set(folder.days),excluded=new Set(rule.excluded),checked={...rule.checked}
+ // Only explicitly recorded automatic additions may be removed. Older unknowns stay manual.
+ const auto=new Set(rule.autoDays||[])
  for(const {day,version,match} of results){
+   // Saving changed criteria clears checked. Data-only refreshes must not prune favorites.
+   const rechecking=!Object.hasOwn(checked,day)
    checked[day]=version
-   if(match&&!excluded.has(day))days.add(day)
+   if(match===true&&!excluded.has(day)&&!days.has(day)){
+     days.add(day)
+     auto.add(day)
+   }else if(match===false&&rechecking&&auto.delete(day)){
+     days.delete(day)
+   }
  }
- return {...folder,days:[...days].sort().reverse(),attackRule:{...rule,checked}}
+ return {...folder,days:[...days].sort().reverse(),attackRule:{...rule,checked,autoDays:[...auto]}}
 }
 let favoriteScan=0,checkingDays=false,retryFavorites=false
 function hasAutoFolders(){
@@ -1212,7 +1227,7 @@ async function syncAttackFavorites(){
    if(!current())return
    markerVersions=versions
    const days=dates.slice().reverse(),keys=markerKeys(days,versions)
-   let previous=null,failed=0,added=0
+   let previous=null,failed=0,added=0,removed=0
    const jobs=[]
    for(const [i,row] of days.entries()){
      const day=row.trade_date,own=favoriteVersion(row,versions)
@@ -1275,16 +1290,21 @@ async function syncAttackFavorites(){
      const done=i+batch.length
      if(buffer.size&&(done%24===0||done===jobs.length)){
        const next=favorites.map(f=>buffer.has(f.name)?mergeAttackResults(f,buffer.get(f.name)):f)
-       added+=next.reduce((n,f,j)=>n+f.days.length-favorites[j].days.length,0)
+       for(const [j,f] of next.entries()){
+         if(f===favorites[j])continue
+         const before=new Set(favorites[j].days),after=new Set(f.days)
+         for(const d of after)if(!before.has(d))added++
+         for(const d of before)if(!after.has(d))removed++
+       }
        if(!saveFavorites(next,activeFolder,true))throw Error('收藏未儲存')
        snapshot=favorites
        buffer.clear()
      }
-     status.textContent='自動收藏核對中 '+done+' / '+jobs.length+' 日 · 已新增 '+added+' 筆'
+     status.textContent='自動收藏核對中 '+done+' / '+jobs.length+' 日 · 新增 '+added+' 筆 · 移除 '+removed+' 筆'
    }
    if(!current())return
    retryFavorites=failed>0
-   status.textContent=rules.length+' 個自動分類 · 共 '+days.length+' 日 · 新增 '+added+' 筆'+
+   status.textContent=rules.length+' 個自動分類 · 共 '+days.length+' 日 · 新增 '+added+' 筆 · 移除 '+removed+' 筆'+
      (failed?' · 待重試 '+failed+' 項':'')+' · '+clock(Date.now()).slice(11)
  }catch{
    if(id!==favoriteScan)return
@@ -2661,6 +2681,11 @@ function dayGuideOffsets(bar){
  return [780,810].filter(t=>start<=t&&t<start+duration)
    .map(t=>t===start&&duration<=30 ? 0.5 : (t-start+0.5)/duration)
 }
+function priceGrid(low,high){
+ const levels=[]
+ for(let p=Math.ceil(low/50)*50;p<=high;p+=50)levels.push(p)
+ return levels
+}
 function draw(){
  refreshLevels()
  if((dateSearch||!$('cancelFind').hidden)&&indexSettings!==searchSettings()){
@@ -2745,6 +2770,8 @@ function draw(){
  if(price){
  const headroom=Math.max(18,(research?(attackSpace?45:36):0)+moneySpace+3)
  const y=scale('price',view.flatMap(r=>[r.l,r.h]),headroom,price-tradeSpace-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
+ const {low,high}=axes[0]
+ for(const p of priceGrid(low,high))line(left,y(p),w-65,y(p),'#69859b30')
  view.forEach((r,i)=>{
  let color=r.c>=r.o?'#ce4b42':'#00836d',width=bodyWidth
  line(x(i),y(r.h),x(i),y(r.l),color)
