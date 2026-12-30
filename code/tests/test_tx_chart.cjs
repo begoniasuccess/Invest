@@ -295,6 +295,29 @@ const markDivergences=new Function(script.slice(script.indexOf('function opposit
  console.log('TX marker day search OK')
 }
 {
+ const storage=new Map(),choices=['setupG','setupC2','flow1'].map(value=>({value}))
+ const reopen=()=>new Function('localStorage',`
+   ${script.slice(script.indexOf('const dateQueryKey='),script.indexOf('function initDateSearch('))}
+   return {saveDateQuery,read:loadDateQuery}
+ `)({getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)})
+ const applied={ids:['setupG','setupC2'],mode:'all'},draft={ids:['flow1'],mode:'any'}
+ const page=reopen()
+ assert.equal(page.read('draft',choices),null)
+ page.saveDateQuery('active',applied)
+ page.saveDateQuery('draft',draft)
+ assert.deepEqual(reopen().read('active',choices),applied)
+ assert.deepEqual(reopen().read('draft',choices),draft)
+ assert.equal(reopen().read('active',choices.slice(1)),null)
+ page.saveDateQuery('active',null)
+ assert.equal(reopen().read('active',choices),null)
+ assert.deepEqual(reopen().read('draft',choices),draft)
+ page.saveDateQuery('draft',{ids:[],mode:'all'})
+ assert.deepEqual(reopen().read('draft',choices),{ids:[],mode:'all'})
+ page.saveDateQuery('draft',{ids:['unknown'],mode:'invalid'})
+ assert.equal(reopen().read('draft',choices),null)
+ console.log('TX date search preferences OK')
+}
+{
  const disk=new Map()
  const open=()=>new Function('aggregate','markDivergences','bandIndex','setup','goldSignal','goldTrade','localStorage',`
    const dayIndex=new Map()

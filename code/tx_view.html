@@ -295,6 +295,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
  <div id="chartRefresh" class="toolset push"></div>
 </div>
 <div id="dateStatus" role="status"></div>
+<small id="dateSaveWarning" role="status" hidden>瀏覽器無法保存查找設定，請確認網站儲存權限與剩餘空間。</small>
 <div id="favPanel" hidden>
  <div class="flex"><b id="favTitle">收藏交易日</b><small>點分類名稱瀏覽，按星號加入或移除當日。收藏保存在此瀏覽器。</small></div>
  <div id="favList"></div>
@@ -953,6 +954,7 @@ function browseFolder(name,close=true){
  }
  stopFinding()
  dateSearch=null
+ saveDateQuery('active',null)
  activeFolder=name
  dayOptions(rows,day)
  $('allDays').hidden=false
@@ -1044,10 +1046,10 @@ async function chartRefresh(){
       dayOptions(rows,old)
       $('dateStatus').textContent='★ '+activeFolder+' · '+rows.length+' 個交易日'
     }else{activeFolder=null;dayOptions(dates,old)}
-  }else if(!active||!dates.length)dayOptions(dates,old)
+  }else if(!active||!dates.length||!$('day').options.length)dayOptions(dates,old)
   $('sync').textContent='檢視更新 '+clock(Date.now())
   if(!dates.length){$('error').textContent='尚無已入庫的分鐘資料';return}
-  if(active&&dateSearch===active)await findDays(active)
+  if(active&&dateSearch===active)await findDays(active,true)
   else await loadDay()
  }catch{fail()}
  finally{
@@ -1699,10 +1701,11 @@ function stopFinding(){
  $('cancelFind').hidden=true
  $('findDays').disabled=false
 }
-function resetDates(message=''){
+function resetDates(message='',keepSaved=false){
  stopFinding()
  activeFolder=null
  dateSearch=null
+ if(!keepSaved)saveDateQuery('active',null)
  $('dateStatus').textContent=message
  $('allDays').hidden=true
  $('latest').title='最新入庫日'
@@ -1713,7 +1716,7 @@ function resetDates(message=''){
 function searchSettings(){
  return JSON.stringify([readMarkers().thresholds,$('studyOnly').checked])
 }
-async function findDays(query){
+async function findDays(query,resume=false){
  if(!dates.length||!query.ids.length)return
  const token=++scanId
  const settings=searchSettings(),[limits,study]=JSON.parse(settings)
@@ -1764,24 +1767,45 @@ async function findDays(query){
    }
    activeFolder=null
    dateSearch=query
+   if(!resume)saveDateQuery('active',query)
    dayOptions(hits,$('day').value)
    $('allDays').hidden=false
    $('latest').title='最新符合日'
    status.textContent='全日 3 分 K · '+hits.length+' / '+dates.length+' 日 · '+query.ids.map(id=>$(id).closest('label').textContent.trim()).join(query.mode==='all'?' 且 ':' 或 ')
    status.textContent+=stats
-   session='all'
-   for(const b of $('sessions').children)b.classList.toggle('active',b.dataset.s===session)
-   $('span').value='0'
-   zoomBars=0
-   setPeriod(3)
+   if(!resume){
+     session='all'
+     for(const b of $('sessions').children)b.classList.toggle('active',b.dataset.s===session)
+     $('span').value='0'
+     zoomBars=0
+     setPeriod(3)
+     saveLayout()
+   }
    $('dateFilter').hidden=true
    $('dateToggle').setAttribute('aria-expanded','false')
    await loadDay()
  }catch{
    if(token!==scanId)return
-   resetDates('部分日期讀取失敗，未套用篩選。請重新查找。')
+   resetDates('部分日期讀取失敗，未套用篩選。請重新查找。',true)
    await loadDay()
  }finally{if(token===scanId)stopFinding()}
+}
+// A pending edit must not replace the filter currently used by day navigation.
+const dateQueryKey='tx-chart-date-query-v1:'
+function saveDateQuery(kind,query){
+ try{
+   if(query)localStorage.setItem(dateQueryKey+kind,JSON.stringify(query))
+   else localStorage.removeItem(dateQueryKey+kind)
+ }catch{$('dateSaveWarning').hidden=false}
+}
+function loadDateQuery(kind,choices){
+ let saved
+ try{saved=JSON.parse(localStorage.getItem(dateQueryKey+kind))}catch{return null}
+ if(!Array.isArray(saved?.ids)||!['any','all'].includes(saved.mode))return null
+ const ids=choices.map(c=>c.value).filter(id=>saved.ids.includes(id))
+ // Never silently broaden an applied "all" filter if a marker was retired.
+ if(kind==='active'&&(!ids.length||ids.length!==saved.ids.length))return null
+ return {ids,mode:saved.mode}
 }
 function initDateSearch(){
  const choices=[]
@@ -1790,27 +1814,40 @@ function initDateSearch(){
    group.append(node('b',title))
    for(const check of markerChecks.filter(c=>c.id.startsWith(prefix))){
      const label=node('label',''),input=node('input','')
-     input.type='checkbox';input.value=check.id;input.checked=check.id==='setupG'
+     input.type='checkbox';input.value=check.id
      label.append(input,check.closest('label').textContent.trim())
      group.append(label);choices.push(input)
    }
    $('dateChoices').append(group)
  }
+ const active=loadDateQuery('active',choices)
+ const draft=loadDateQuery('draft',choices)??active??{ids:['setupG'],mode:'any'}
+ for(const c of choices)c.checked=draft.ids.includes(c.value)
+ $('dateMode').value=draft.mode
+ const selection=()=>({ids:choices.filter(c=>c.checked).map(c=>c.value),mode:$('dateMode').value})
+ const remember=()=>saveDateQuery('draft',selection())
+ $('dateChoices').onchange=remember
+ $('dateMode').onchange=remember
  $('dateToggle').onclick=()=>{
    toggleFavorites(false)
    const panel=$('dateFilter')
    panel.hidden=!panel.hidden
    $('dateToggle').setAttribute('aria-expanded',String(!panel.hidden))
  }
- $('copyMarks').onclick=()=>choices.forEach(c=>c.checked=$(c.value).checked)
- $('clearMarks').onclick=()=>choices.forEach(c=>c.checked=false)
+ $('copyMarks').onclick=()=>{choices.forEach(c=>c.checked=$(c.value).checked);remember()}
+ $('clearMarks').onclick=()=>{choices.forEach(c=>c.checked=false);remember()}
  $('findDays').onclick=()=>{
-   const ids=choices.filter(c=>c.checked).map(c=>c.value)
-   if(!ids.length){choices[0].focus();choices[0].setCustomValidity('請至少勾選一個標記');choices[0].reportValidity();choices[0].setCustomValidity('');return}
-   findDays({ids,mode:$('dateMode').value})
+   const query=selection()
+   if(!query.ids.length){choices[0].focus();choices[0].setCustomValidity('請至少勾選一個標記');choices[0].reportValidity();choices[0].setCustomValidity('');return}
+   remember()
+   findDays(query)
  }
  $('cancelFind').onclick=()=>{resetDates('已取消查找，顯示全部日期。');loadDay()}
  $('allDays').onclick=()=>resetDates()
+ if(active){
+   dateSearch=active
+   indexSettings=searchSettings()
+ }
 }
 let tradeEvents=[]
 function refreshSetups(){
@@ -2172,7 +2209,8 @@ function renderSignalReadout(rows,i,marks,flows,band,trades){
 }
 function draw(){
  if((dateSearch||!$('cancelFind').hidden)&&indexSettings!==searchSettings()){
-   resetDates('標記門檻已變更，請重新查找。')
+   if(dateSearch&&dates.length)findDays(dateSearch,true)
+   else resetDates('標記門檻已變更，請重新查找。')
    return
  }
  levelButton.hidden=true
