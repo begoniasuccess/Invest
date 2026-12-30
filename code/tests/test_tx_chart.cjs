@@ -306,17 +306,23 @@ assert.equal(chooseDay(days,'',null,'20'),'23')
  console.log('TX favorite folders OK')
 }
 {
- const rule=new Function('aggregate','setup','attackDelta','clock',`
-   ${script.slice(script.indexOf('function attackLevels('),script.indexOf('function visibleLevels('))}
+ const rule=new Function('clock',`
+   ${script.slice(script.indexOf('function bandIndex('),script.indexOf('function showTool('))}
+   ${script.slice(script.indexOf('function matchesDay('),script.indexOf('const markerVersion='))}
    ${script.slice(script.indexOf('function toggleFavoriteDay('),script.indexOf('function renderFavorites('))}
-   ${script.slice(script.indexOf('function attackFavoriteMatch('),script.indexOf('let favoriteScan='))}
-   return {attackFavoriteMatch,mergeAttackResults,toggleFavoriteDay,favoriteVersion}
- `)(aggregate,setup,r=>r.attack[0]-r.attack[1],t=>new Date(t+28800000).toISOString().slice(0,16))
+   ${script.slice(script.indexOf('function folderRule('),script.indexOf('async function syncAttackFavorites('))}
+   return {folderRule,ruleMatches,mergeAttackResults,toggleFavoriteDay,favoriteVersion,windowCoversMarkers}
+ `)(t=>new Date(t+28800000).toISOString().slice(0,16))
+ const legacy=rule.folderRule({attackRule:{enabled:true}})
+ assert(!rule.windowCoversMarkers(legacy))
+ assert(rule.windowCoversMarkers({...legacy,end:'13:45'}))
+ assert(!rule.windowCoversMarkers({...legacy,end:'13:45',ids:['flow0']}))
+ assert(rule.windowCoversMarkers({...legacy,start:'15:00',end:'13:45',session:'all',ids:['flow0']}))
  const ticks=day.map(r=>({...r,o:100,c:100,attack:[0,0]}))
  const signal=(i,buy,sell,close)=>{
    ticks[i].attack=[buy,sell]
    ticks[i+2].c=close
-   const hit=rule.attackFavoriteMatch(ticks)
+   const hit=rule.ruleMatches(legacy,aggregate(ticks,3),ticks,[],true)
    ticks[i].attack=[0,0];ticks[i+2].c=100
    return hit
  }
@@ -325,7 +331,18 @@ assert.equal(chooseDay(days,'',null,'20'),'23')
  assert(!signal(252,219,0,99))
  assert(!signal(252,220,0,100))
  assert(!signal(255,0,220,101))
- assert.throws(()=>rule.attackFavoriteMatch(ticks.slice(1)))
+ const both={...legacy,mode:'all'}
+ ticks[0].attack=[220,0];ticks[2].c=99
+ ticks[3].attack=[0,220];ticks[5].c=101
+ assert(rule.ruleMatches(both,aggregate(ticks,3),ticks,[],true))
+ assert(!rule.ruleMatches({...both,end:'08:48'},aggregate(ticks,3),ticks,[],true))
+ const overnight={...legacy,ids:['band2'],session:'night',start:'23:57',end:'00:03'}
+ const overnightBars=aggregate(night,3)
+ for(const [index,expected] of [[178,false],[179,true],[180,true],[181,false]]){
+   overnightBars[index].direction=[0,0,5000]
+   assert.equal(rule.ruleMatches(overnight,overnightBars,night,[],true),expected)
+   delete overnightBars[index].direction
+ }
  assert.equal(rule.favoriteVersion({trade_date:'a',core:true},{a:'full','core-a':'core'}),'core')
  const f={name:'test',days:['a'],attackRule:{enabled:true,checked:{},excluded:[]}}
  const results=[{day:'b',version:'v1',match:true},{day:'c',version:'v1',match:false}]
