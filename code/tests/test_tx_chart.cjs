@@ -13,16 +13,24 @@ const rows=night.concat(day)
  const button={},plot={},list={replaceChildren(){this.rows=[]},append(row){this.rows.push(row)}}
  const clock=t=>new Date(t+28800000).toISOString().slice(0,16).replace('T',' ')
  const ctx={save(){},restore(){},setLineDash(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fillRect(){},fillText(){}}
+ const controls={plot,levelButton:button,levelList:list,autoP:{checked:true},autoPN:{checked:true}}
  const test=new Function('clock','$','ctx',`
- const node=(tag,value)=>tag==='span'?value:{append(...items){this.items=items},setAttribute(){}},fmt=String,left=0
+ const node=(tag,value)=>tag==='span'?value:{append(...items){this.items=items},setAttribute(){},add(){}},fmt=String,left=0
+ const Option=function(){},session='day',disk=new Map()
+ const localStorage={getItem:k=>disk.get(k),setItem:(k,v)=>disk.set(k,v)}
+ ${script.slice(script.indexOf('function attackDelta('),script.indexOf('function goldSignal('))}
+ ${script.slice(script.indexOf('function setup('),script.indexOf('const divTypes='))}
  const allGroups=[['主散方向','direction']]
  let loadedDay='Monday'
  ${script.slice(script.indexOf('function previousSession('),script.indexOf('let left,step'))}
- ${script.slice(script.indexOf('function updateLevels('),script.indexOf('function setupApplies('))}
+ ${script.slice(script.indexOf('function attackLevels('),script.indexOf('function setupApplies('))}
  const axis={key:'price',low:100,high:200,top:10,height:100,y:v=>210-v}
  function draw(){drawLevels([axis],500)}
- return {sessionClose,closeLabel,levelAt,levels,directionGuides,updateLevels,move(y){hoverY=y;draw()},switchDay(d){loadedDay=d;renderLevelList();draw()}}
- `)(clock,id=>id==='plot'?plot:id==='levelList'?list:button,ctx)
+ return {sessionClose,closeLabel,levelAt,visibleLevels,directionGuides,attackLevels,
+   setAuto(lines){autoLines=lines;renderLevelList()},
+   manual(key,value){lineState.manual[key]=[{value,color:'#2679ac',style:'solid',width:1}];updateLevels()},
+   move(y){hoverY=y;draw()},switchDay(d){loadedDay=d;loadLevels();renderLevelList();draw()}}
+ `)(clock,id=>controls[id]??={},ctx)
  const friday=minutes('2026-12-18T08:45:00+08:00',300,'day')
  assert.equal(test.sessionClose(rows,friday,'2026-12-18'),friday.at(-1).c)
  assert.equal(test.sessionClose(rows,friday.slice(0,-1),'2026-12-18'),null)
@@ -43,16 +51,35 @@ const rows=night.concat(day)
  test.switchDay('Monday')
  test.move(62)
  button.onclick()
- assert.deepEqual(test.levels.get('Monday/price'),[])
- test.updateLevels('Monday/direction',[125])
+ assert.deepEqual(test.visibleLevels('price'),[])
+ test.manual('direction',125)
  assert.equal(list.rows.length,1)
  const form=list.rows[0]
  form.items[0].items[0].valueAsNumber=-350
  form.onsubmit({preventDefault(){}})
- assert.deepEqual(test.levels.get('Monday/direction'),[-350])
- list.rows[0].items[2].onclick()
+ assert.equal(test.visibleLevels('direction')[0].value,-350)
+ list.rows[0].items[5].onclick()
  assert.equal(list.rows.length,0)
  assert.deepEqual(test.directionGuides,[-4000,-2000,2000,4000])
+ const candles=aggregate(day,3).slice(83,86).map((r,i)=>({...r,o:140,c:140,h:160+i,l:120+i,attack:i===1?[0,220]:[220,0]}))
+ const lines=test.attackLevels([...candles,{...candles[0],session:'night'}],220,5)
+ assert.deepEqual(lines.map(l=>[l.label,l.value,l.color]),[
+   ['△ 12:54 高點',160,'#d74343'],['△ 12:54 低點',120,'#828c98'],
+   ['▽ 12:57 高點',161,'#828c98'],['▽ 12:57 低點',121,'#d74343']])
+ assert.equal(test.attackLevels(candles,221,5).length,0)
+ assert.equal(test.attackLevels(candles,220,-1).length,0)
+ test.setAuto(lines)
+ const edit=list.rows[0]
+ edit.items[0].items[0].valueAsNumber=155
+ edit.items[1].value='#009966';edit.items[2].value='dash';edit.items[3].value='3'
+ edit.onsubmit({preventDefault(){}})
+ list.rows[1].items[5].onclick()
+ test.switchDay('Monday')
+ assert.equal(test.visibleLevels('price').length,3)
+ assert.deepEqual(test.visibleLevels('price')[0],{...lines[0],value:155,color:'#009966',style:'dash',width:3})
+ controls.autoP.checked=false
+ assert.equal(test.visibleLevels('price').length,2)
+ console.log('TX editable attack levels OK')
 }
 for(const n of [1,3,5,7,15,30,60,121,840]){
  const bars=aggregate(rows,n)

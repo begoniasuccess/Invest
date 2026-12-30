@@ -49,7 +49,14 @@ button:disabled{opacity:.4;cursor:default}
 #levelManager{margin:5px 0;font-size:13px;color:#32566b}
 #levelManager summary{cursor:pointer;width:fit-content;font-weight:600}
 #levelList form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:5px 0}
-#levelList input{width:130px;margin-left:8px}
+#levelTools{margin:6px 0;gap:14px}
+#levelTools label{display:flex;align-items:center;gap:4px;cursor:pointer}
+#levelTools input{min-height:0;accent-color:#126b64}
+#levelList{max-height:285px;overflow:auto}
+#levelList input[type=number]{width:120px;margin-left:8px}
+#levelList input[type=color]{width:38px;padding:3px;cursor:pointer}
+#levelList label{font-variant-numeric:tabular-nums}
+#levelList form{padding:4px 0;border-bottom:1px solid #edf1f4}
 #levelList button:last-child{color:#ab3939}
 #levelButton{position:absolute;right:65px;transform:translateY(-50%);width:22px;min-height:0;height:22px;padding:0;background:#203548;color:white;border:0;border-radius:4px 0 0 4px;font:16px/22px Arial}
 #levelButton span{position:absolute;left:100%;top:0;height:100%;background:inherit;width:65px;font:12px/22px system-ui;pointer-events:none;box-shadow:inset 1px 0 #ffffff38}
@@ -411,7 +418,14 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <div id="auditAlert" role="status" hidden></div>
 <div id="tradeLog" aria-label="金星模擬交易時間軸"></div>
 <details id="levelManager"><summary>編輯水平線（<span id="levelCount">0</span>）</summary>
-<small>僅列出當日手動畫的線，重新整理網頁後清除。主散方向的 ±2,000、±4,000 虛線為固定參考線。</small>
+<div id="levelTools" class="flex">
+ <b>自動畫線</b>
+ <label><input type="checkbox" id="autoP" checked>△ 多方攻擊、價格未跟上</label>
+ <label><input type="checkbox" id="autoPN" checked>▽ 空方攻擊、價格未跟上</label>
+ <button id="resetAuto">還原當日自動畫線</button>
+</div>
+<small>取日盤 13:00 前每根符合條件的 3 分 K 高低點，套用目前門檻。手動畫線與修改按交易日保存在此瀏覽器。主散方向 ±2,000、±4,000 固定線不可編輯。</small>
+<span id="lineWarning" role="status"></span>
 <div id="levelList"></div></details>
 <div id="legend"></div>
 <div id="plot"><canvas id="chart" tabindex="0" aria-label="分 K 與指標，左右鍵移動游標"></canvas><div id="grips"></div><button id="levelButton" hidden></button></div>
@@ -1111,7 +1125,7 @@ async function loadDay(){
  $('warning').textContent=warnings.length?'整個交易日：'+warnings.join('　'):''
  $('error').textContent=''
  loadedDay=day
- renderLevelList()
+ loadLevels()
  const restore=lastView.day===day&&lastView.period===period&&lastView.session===session
  zoomBars=restore&&Number.isInteger(lastView.zoomBars)&&lastView.zoomBars>0?lastView.zoomBars:0
  filter(restore&&Number.isInteger(lastView.start)?lastView.start:undefined)
@@ -1929,21 +1943,28 @@ function levelAt(axis,y,lines){
  if(height<=0||y<top||y>top+height)return null
  const raw=high-(y-top)*(high-low)/height
  const value=key==='price'?Math.round(raw):Number(raw.toPrecision(6))
- const match=lines.find(v=>v>=low&&v<=high&&Math.abs(axis.y(v)-y)<=3)
- return {value:match??value,remove:match!==undefined}
+ let match=null,distance=3
+ for(const item of lines){
+   const v=item.value,d=Math.abs(axis.y(v)-y)
+   if(v>=low&&v<=high&&d<=distance){match=item;distance=d}
+ }
+ return {value:match?.value??value,match}
 }
-const levelButton=$('levelButton'),levels=new Map()
+const levelButton=$('levelButton'),levelDashes={solid:[],dash:[7,4],dot:[2,4]}
+const levelKey='tx-chart-levels-v1:'
+let lineState={manual:{},edits:{}},autoLines=[],lineSettings=''
 let yesterdayClose=null,closeReview=false,hoverY=null
 $('plot').onpointerleave=()=>{hoverY=null;draw()}
 function drawLevels(axes,right){
  for(const axis of axes){
    const {key,y,low,high}=axis
-   const id=loadedDay+'/'+key
-   const lines=levels.get(id)||[]
-   function rule(value,color,dash,label){
+   const lines=visibleLevels(key)
+   function rule(value,color,dash,label,width=1){
      const py=y(value)
+     ctx.lineWidth=width
      ctx.strokeStyle=color;ctx.setLineDash(dash)
      ctx.beginPath();ctx.moveTo(left,py);ctx.lineTo(right,py);ctx.stroke()
+     ctx.lineWidth=1
      ctx.setLineDash([])
      if(label){
        ctx.fillStyle='#ffffffdc';ctx.fillRect(right-80,py-8,80,16)
@@ -1959,17 +1980,41 @@ function drawLevels(axes,right){
      if(yesterdayClose!=null&&yesterdayClose>=low&&yesterdayClose<=high)
        rule(yesterdayClose,'#607e99b0',[4,5],'昨收 '+fmt(yesterdayClose))
    }
-   for(const v of lines)if(v>=low&&v<=high)rule(v,'#2679ac',[],fmt(v))
+   const labels=[]
+   for(const item of lines){
+     const {value,color,style,width}=item
+     if(value<low||value>high)continue
+     rule(value,color,levelDashes[style],null,width)
+     labels.push(item)
+   }
+   // Keep the last candles visible. Stack close prices inside the axis gutter.
+   const top=axis.top+13,bottom=axis.top+axis.height-13
+   labels.sort((a,b)=>y(a.value)-y(b.value))
+   const shown=labels.slice(0,Math.max(1,1+Math.floor((bottom-top)/14)))
+   let after=top
+   for(const [i,{value,color}] of shown.entries()){
+     const py=y(value)
+     const pos=Math.min(Math.max(after,py),bottom-14*(shown.length-i-1))
+     after=pos+14
+     ctx.strokeStyle=color;ctx.beginPath();ctx.moveTo(right,py);ctx.lineTo(right+6,pos);ctx.stroke()
+     ctx.fillStyle='#ffffffed';ctx.fillRect(right+6,pos-7,58,14)
+     ctx.textAlign='left';ctx.fillStyle=color;ctx.fillText(fmt(value),right+8,pos+4,55)
+   }
    const hit=hoverY==null?null:levelAt(axis,hoverY,lines)
    if(hit){
-     const {value,remove}=hit
+     const {value,match}=hit
      rule(value,'#273e5488',[4,4])
      levelButton.hidden=false
      levelButton.style.top=y(value)+'px'
-     levelButton.title=remove?'移除水平線':'新增水平線'
-     levelButton.replaceChildren(remove?'−':'+',node('span',fmt(value)))
+     levelButton.title=match?'移除水平線':'新增水平線'
+     levelButton.replaceChildren(match?'−':'+',node('span',fmt(value)))
      levelButton.onclick=()=>{
-       updateLevels(id,remove?lines.filter(v=>v!==value):[...lines,value])
+       if(match)changeLevel(key,match,null)
+       else{
+         const manual=lineState.manual[key]??=[]
+         manual.push({value,color:'#2679ac',style:'solid',width:1})
+         updateLevels()
+       }
      }
    }
    ctx.restore()
@@ -1981,43 +2026,126 @@ function closeLabel(value,low,high,review){
  return '昨收 '+fmt(value)+arrow+(review?' · 待核對':'')
 }
 let left,step
-function updateLevels(id,lines){
- levels.set(id,lines)
+function attackLevels(bars,attackMin,moveMax){
+ const result=[]
+ for(const [i,bar] of bars.entries()){
+   if(bar.session!=='day'||bar.end!==bar.stamp+120000)continue
+   const time=clock(bar.stamp).slice(11)
+   if(time<'08:45'||time>='13:00')continue
+   const kind=setup(bar,bars[i-1],attackMin,Infinity,moveMax).find(k=>k==='P'||k==='PN')
+   if(!kind)continue
+   for(const edge of ['h','l']){
+     if(!Number.isFinite(bar[edge]))continue
+     const high=edge==='h',bull=kind==='P'
+     result.push({source:bar.stamp+'/'+kind+'/'+edge,kind,
+       label:(bull?'△ ':'▽ ')+time+(high?' 高點':' 低點'),value:bar[edge],
+       color:high===bull?'#d74343':'#828c98',style:'solid',width:1})
+   }
+ }
+ return result
+}
+function visibleLevels(key){
+ const manual=lineState.manual[key]||[]
+ if(key!=='price'||session==='night')return manual
+ const generated=autoLines.filter(l=>$('auto'+l.kind).checked&&lineState.edits[l.source]!==null)
+   .map(l=>({...l,...lineState.edits[l.source]}))
+ return [...generated,...manual]
+}
+function refreshLevels(){
+ if(!loadedDay)return
+ const min=$('attackMin').valueAsNumber,move=$('moveMax').valueAsNumber
+ const signature=[min,move,session].join('/')
+ if(signature===lineSettings)return
+ lineSettings=signature
+ autoLines=attackLevels(aggregate(all.filter(r=>r.session==='day'),3),min,move)
+ renderLevelList()
+}
+function loadLevels(){
+ lineSettings=''
+ lineState={manual:{},edits:{}}
+ try{
+   const saved=JSON.parse(localStorage.getItem(levelKey+loadedDay))
+   if(saved?.manual&&saved?.edits)lineState=saved
+ }catch{}
+}
+function changeLevel(key,item,next){
+ if(item.source){
+   if(next&&next.value===autoLines.find(l=>l.source===item.source)?.value)delete next.value
+   lineState.edits[item.source]=next
+ }else{
+   const lines=lineState.manual[key]
+   lineState.manual[key]=next?lines.map(l=>l===item?next:l):lines.filter(l=>l!==item)
+ }
+ updateLevels()
+}
+function updateLevels(){
+ try{
+   localStorage.setItem(levelKey+loadedDay,JSON.stringify(lineState))
+   $('lineWarning').textContent=''
+ }catch{$('lineWarning').textContent='瀏覽器無法保存水平線，本次修改僅在本頁有效。'}
  renderLevelList()
  draw()
 }
+function initLevels(){
+ for(const id of ['autoP','autoPN']){
+   const toggle=$(id)
+   try{toggle.checked=localStorage.getItem(levelKey+id)!=='off'}catch{}
+   toggle.onchange=()=>{
+     try{localStorage.setItem(levelKey+id,toggle.checked?'on':'off')}catch{}
+     renderLevelList();draw()
+   }
+ }
+ $('resetAuto').onclick=()=>{
+   if(!confirm('還原當日所有自動高低線的數值、樣式和已刪除線？手動畫線會保留。'))return
+   lineState.edits={}
+   updateLevels()
+ }
+}
 function renderLevelList(){
  const list=$('levelList')
+ const scroll=list.scrollTop
  list.replaceChildren()
+ $('resetAuto').disabled=!Object.keys(lineState.edits).length
  let count=0
  for(const [name,key] of [['主圖','price'],...allGroups]){
-   const id=loadedDay+'/'+key,lines=levels.get(id)||[]
-   for(const value of lines){
+   const lines=visibleLevels(key)
+   for(const item of lines){
+     const {value}=item,title=item.label||name
      count++
-     const row=node('form',''),label=node('label',name),input=node('input','')
+     const row=node('form',''),label=node('label',title),input=node('input','')
      input.type='number';input.required=true;input.step=key==='price'?'1':'any'
      input.value=value
      input.oninput=()=>input.setCustomValidity('')
      label.append(input)
+     const color=node('input',''),style=node('select',''),width=node('select','')
+     color.type='color';color.value=item.color
+     for(const [id,text] of [['solid','實線'],['dash','虛線'],['dot','點線']])style.add(new Option(text,id))
+     for(const n of [1,2,3,4])width.add(new Option(n+' px',n))
+     style.value=item.style;width.value=item.width
+     for(const [control,field] of [[color,'顏色'],[style,'線型'],[width,'粗細']]){
+       control.setAttribute('aria-label',title+' '+field)
+       control.title=field
+     }
      const save=node('button','儲存'),del=node('button','刪除')
      del.type='button'
-     del.setAttribute('aria-label','刪除'+name+'水平線 '+fmt(value))
-     del.onclick=()=>updateLevels(id,lines.filter(v=>v!==value))
+     del.setAttribute('aria-label','刪除'+title+'水平線 '+fmt(value))
+     del.onclick=()=>changeLevel(key,item,null)
      row.onsubmit=e=>{
        e.preventDefault()
        const next=input.valueAsNumber
-       if(next!==value&&lines.includes(next)){
+       if(next!==value&&lines.some(l=>l.value===next)){
          input.setCustomValidity('這個數值已有水平線')
          input.reportValidity()
          return
        }
-       updateLevels(id,lines.map(v=>v===value?next:v))
+       changeLevel(key,item,{value:next,color:color.value,style:style.value,width:Number(width.value)})
      }
-     row.append(label,save,del)
+     row.append(label,color,style,width,save,del)
      list.append(row)
    }
  }
  $('levelCount').textContent=count
+ list.scrollTop=scroll
 }
 const directionGuides=[-4000,-2000,2000,4000]
 function setupApplies(kind,key){
@@ -2208,6 +2336,7 @@ function renderSignalReadout(rows,i,marks,flows,band,trades){
  }
 }
 function draw(){
+ refreshLevels()
  if((dateSearch||!$('cancelFind').hidden)&&indexSettings!==searchSettings()){
    if(dateSearch&&dates.length)findDays(dateSearch,true)
    else resetDates('標記門檻已變更，請重新查找。')
@@ -2476,6 +2605,7 @@ if(charts){
  initMarkers()
  initDateSearch()
  initFavorites()
+ initLevels()
  for(const [name,key] of allGroups)$('guideSelect').add(new Option(name,key))
  $('guideSelect').onchange=e=>{e.stopPropagation();renderGuide()}
  $('toolTabs').onclick=e=>{
