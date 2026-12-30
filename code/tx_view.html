@@ -306,6 +306,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <div id="favPanel" hidden>
  <div class="flex"><b id="favTitle">收藏交易日</b><small>點分類名稱瀏覽，按星號加入或移除當日。收藏保存在此瀏覽器。</small></div>
  <div id="favList"></div>
+<small id="favSync" role="status"></small>
  <form class="toolset" id="favForm">
   <input id="favName" aria-label="收藏分類名稱" placeholder="新分類名稱" maxlength="40" required autocomplete="off">
   <button id="favSave">建立並收藏當日</button>
@@ -941,6 +942,7 @@ function saveFavorites(next,folder=activeFolder){
      return
    }
    localStorage.setItem(favoriteKey,JSON.stringify(next))
+   if(JSON.stringify(readFavorites())!==JSON.stringify(next))throw Error('收藏讀回不一致')
  }catch{
    $('favNote').textContent='無法儲存，請確認瀏覽器允許本機儲存及剩餘空間。'
    return
@@ -949,6 +951,7 @@ function saveFavorites(next,folder=activeFolder){
  editFolder(null)
  if(activeFolder)browseFolder(folder,false)
  renderFavorites()
+ return true
 }
 function editFolder(name){
  renaming=name
@@ -978,6 +981,17 @@ function browseFolder(name,close=true){
  if(loadedDay!==$('day').value||day!==$('day').value)loadDay()
  else draw()
 }
+function toggleFavoriteDay(folder,day){
+ const remove=folder.days.includes(day)
+ const next={...folder,days:remove?folder.days.filter(d=>d!==day):[...folder.days,day]}
+ if(folder.attackRule){
+   const excluded=new Set(folder.attackRule.excluded)
+   if(remove)excluded.add(day)
+   else excluded.delete(day)
+   next.attackRule={...folder.attackRule,excluded:[...excluded]}
+ }
+ return next
+}
 function renderFavorites(){
  const day=$('day').value,list=$('favList')
  const count=favorites.filter(f=>f.days.includes(day)).length
@@ -991,9 +1005,7 @@ function renderFavorites(){
    const star=node('button',saved?'★ 移除當日':'☆ 加入當日',saved?'saved':'')
    star.disabled=!day
    star.setAttribute('aria-pressed',String(saved))
-   star.onclick=()=>saveFavorites(favorites.map(item=>item!==f?item:{
-     name:f.name,days:saved?f.days.filter(d=>d!==day):[...f.days,day]
-   }))
+   star.onclick=()=>saveFavorites(favorites.map(item=>item===f?toggleFavoriteDay(f,day):item))
    const browse=node('button',f.name+' · '+rows.length+' 日','browse')
    browse.disabled=!rows.length
    browse.classList.toggle('active',activeFolder===f.name)
@@ -1004,7 +1016,19 @@ function renderFavorites(){
      if(confirm('刪除「'+f.name+'」及其中 '+f.days.length+' 筆收藏？其他分類及行情資料會保留。'))
        saveFavorites(favorites.filter(item=>item!==f),activeFolder===f.name?null:activeFolder)
    }
-   row.append(star,browse,rename,remove)
+   row.append(star,browse)
+   if(f.attackRule){
+     const toggle=node('button',f.attackRule.enabled?'自動更新中 · 暫停':'恢復自動更新')
+     toggle.title='日盤 13:00 前的 3 分 K 出現 △ 或 ▽，攻擊差絕對值 ≥ 220、順向漲跌 ≤ −1 點'
+     toggle.onclick=()=>{
+       const enabled=!f.attackRule.enabled
+       if(!saveFavorites(favorites.map(item=>item===f?{...f,attackRule:{...f.attackRule,enabled}}:item)))return
+       $('favSync').textContent=enabled?'正在檢查交易日…':'已暫停自動更新'
+       if(enabled)checkFavoriteDays(true)
+     }
+     row.append(toggle)
+   }
+   row.append(rename,remove)
    list.append(row)
  }
 }
@@ -1019,6 +1043,84 @@ function toggleFavorites(open){
    renderFavorites()
    if(!favorites.length)$('favName').focus()
  }
+}
+function attackFavoriteMatch(rows){
+ const bars=aggregate(rows.filter(r=>r.session==='day'),3)
+ if(bars.length!==100)throw Error('日盤資料尚未齊備')
+ return attackLevels(bars,220,-1).length>0
+}
+function favoriteVersion(row,versions){
+ return versions[(row.core?'core-':'')+row.trade_date]
+}
+function mergeAttackResults(folder,results){
+ const rule=folder.attackRule
+ if(!rule?.enabled)return folder
+ const days=new Set(folder.days),excluded=new Set(rule.excluded),checked={...rule.checked}
+ for(const {day,version,match} of results){
+   checked[day]=version
+   if(match&&!excluded.has(day))days.add(day)
+ }
+ return {...folder,days:[...days].sort().reverse(),attackRule:{...rule,checked}}
+}
+let favoriteScan=0,checkingDays=false,retryFavorites=false
+function autoFolder(){
+ return favorites.find(f=>f.attackRule?.enabled)
+}
+async function syncAttackFavorites(){
+ const folder=autoFolder()
+ if(!folder||!dates.length)return
+ retryFavorites=true
+ const id=++favoriteScan
+ const current=()=>id===favoriteScan&&autoFolder()===folder
+ const status=$('favSync')
+ try{
+   const versions=markerVersions||await api('./marker-versions')
+   if(!current())return
+   markerVersions=versions
+   const results=[]
+   let failed=0
+   for(const r of dates){
+     const day=r.trade_date,version=favoriteVersion(r,versions)
+     if(!version){failed++;continue}
+     if(folder.attackRule.checked[day]===version)continue
+     try{
+       const rows=await api('./minute?day='+day+(r.core?'&core=true':''))
+       if(!current())return
+       if(rows.length!==r.rows_n)throw Error('分鐘筆數待核對')
+       results.push({day,version,match:attackFavoriteMatch(rows)})
+     }catch{failed++}
+     if(!current())return
+   }
+   if(!current())return
+   if(results.length){
+     const next=mergeAttackResults(folder,results)
+     if(!saveFavorites(favorites.map(f=>f===folder?next:f)))throw Error('收藏未儲存')
+   }
+   retryFavorites=failed>0
+   status.textContent=folder.name+' · 日盤 13:00 前 △ 或 ▽ · 已核對 '+(dates.length-failed)+' 日'+
+     (failed?'，待重試 '+failed+' 日':'')+' · '+clock(Date.now()).slice(11)
+ }catch{
+   if(id!==favoriteScan)return
+   retryFavorites=true
+   status.textContent='自動收藏未完成，稍後會重試。'
+ }
+}
+async function checkFavoriteDays(force=false){
+ if(!autoFolder()||checkingDays||document.hidden||$('refresh').disabled||!$('cancelFind').hidden)return
+ checkingDays=true
+ try{
+   const latest=await api('./chart-days')
+   if(!autoFolder()||$('refresh').disabled||!$('cancelFind').hidden)return
+   if(latest.length!==dates.length||latest.some((r,i)=>r.trade_date!==dates[i].trade_date||r.core!==dates[i].core))
+     await chartRefresh()
+   else if(force||retryFavorites){
+     markerVersions=null
+     await syncAttackFavorites()
+   }
+ }catch{
+   retryFavorites=true
+   $('favSync').textContent='交易日清單讀取失敗，稍後會重試。'
+ }finally{checkingDays=false}
 }
 function initFavorites(){
  try{favorites=readFavorites()}catch{}
@@ -1041,8 +1143,11 @@ function initFavorites(){
    if(activeFolder)browseFolder(activeFolder,false)
    renderFavorites()
  })
+ setInterval(checkFavoriteDays,180000)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkFavoriteDays()})
 }
 async function chartRefresh(){
+ favoriteScan++
  const active=dateSearch
  stopFinding()
  $('dateStatus').textContent=''
@@ -1065,6 +1170,7 @@ async function chartRefresh(){
   if(!dates.length){$('error').textContent='尚無已入庫的分鐘資料';return}
   if(active&&dateSearch===active)await findDays(active,true)
   else await loadDay()
+  syncAttackFavorites()
  }catch{fail()}
  finally{
    $('dateToggle').disabled=$('findDays').disabled=$('refresh').disabled=false

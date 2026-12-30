@@ -305,6 +305,39 @@ assert.equal(chooseDay(days,'',null,'20'),'23')
  assert.deepEqual(first.readFavorites(),folders)
  console.log('TX favorite folders OK')
 }
+{
+ const rule=new Function('aggregate','setup','attackDelta','clock',`
+   ${script.slice(script.indexOf('function attackLevels('),script.indexOf('function visibleLevels('))}
+   ${script.slice(script.indexOf('function toggleFavoriteDay('),script.indexOf('function renderFavorites('))}
+   ${script.slice(script.indexOf('function attackFavoriteMatch('),script.indexOf('let favoriteScan='))}
+   return {attackFavoriteMatch,mergeAttackResults,toggleFavoriteDay,favoriteVersion}
+ `)(aggregate,setup,r=>r.attack[0]-r.attack[1],t=>new Date(t+28800000).toISOString().slice(0,16))
+ const ticks=day.map(r=>({...r,o:100,c:100,attack:[0,0]}))
+ const signal=(i,buy,sell,close)=>{
+   ticks[i].attack=[buy,sell]
+   ticks[i+2].c=close
+   const hit=rule.attackFavoriteMatch(ticks)
+   ticks[i].attack=[0,0];ticks[i+2].c=100
+   return hit
+ }
+ assert(signal(252,220,0,99))
+ assert(signal(0,0,220,101))
+ assert(!signal(252,219,0,99))
+ assert(!signal(252,220,0,100))
+ assert(!signal(255,0,220,101))
+ assert.throws(()=>rule.attackFavoriteMatch(ticks.slice(1)))
+ assert.equal(rule.favoriteVersion({trade_date:'a',core:true},{a:'full','core-a':'core'}),'core')
+ const f={name:'test',days:['a'],attackRule:{enabled:true,checked:{},excluded:[]}}
+ const results=[{day:'b',version:'v1',match:true},{day:'c',version:'v1',match:false}]
+ const updated=rule.mergeAttackResults(f,results)
+ assert.deepEqual(updated.days,['b','a'])
+ assert.deepEqual(updated.attackRule.checked,{b:'v1',c:'v1'})
+ assert.deepEqual(rule.mergeAttackResults(updated,results),updated)
+ const removed=rule.toggleFavoriteDay(updated,'b')
+ assert.deepEqual(rule.mergeAttackResults(removed,results).days,['a'])
+ assert.deepEqual(rule.toggleFavoriteDay(removed,'b').attackRule.excluded,[])
+ console.log('TX automatic attack favorites OK')
+}
 console.log('TX zoom and date preference OK')
 
 const setupApplies=new Function(script.slice(script.indexOf('function setupApplies('),script.indexOf('function drawSetup('))+';return setupApplies')()
