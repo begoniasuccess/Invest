@@ -2348,6 +2348,14 @@ function renderSignalReadout(rows,i,marks,flows,band,trades){
    host.append(row)
  }
 }
+function dayGuideOffsets(bar){
+ if(bar.session!=='day')return []
+ const start=(bar.stamp/60000+480)%1440
+ const duration=(bar.end-bar.stamp)/60000+1
+ // Align to candle centres on standard intervals; interpolate within custom bars.
+ return [780,810].filter(t=>start<=t&&t<start+duration)
+   .map(t=>t===start&&duration<=30 ? 0.5 : (t-start+0.5)/duration)
+}
 function draw(){
  refreshLevels()
  if((dateSearch||!$('cancelFind').hidden)&&indexSettings!==searchSettings()){
@@ -2420,6 +2428,15 @@ function draw(){
  }
  if(split(i)){ctx.setLineDash([3,4]);line(left+i*step,0,left+i*step,bottom,'#718798');ctx.setLineDash([])}
  })
+ ctx.save()
+ ctx.setLineDash([5,4])
+ view.forEach((r,i)=>{
+   for(const offset of dayGuideOffsets(r)){
+     const px=left+(i+offset)*step
+     line(px,0,px,bottom,'#556d88a6')
+   }
+ })
+ ctx.restore()
  if(price){
  const headroom=Math.max(18,(research?(attackSpace?45:36):0)+moneySpace+3)
  const y=scale('price',view.flatMap(r=>[r.l,r.h]),headroom,price-tradeSpace-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))

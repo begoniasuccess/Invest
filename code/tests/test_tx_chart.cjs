@@ -10,6 +10,23 @@ const night=minutes('2026-12-18T15:00:00+08:00',840,'night')
 const day=minutes('2026-12-21T08:45:00+08:00',300,'day')
 const rows=night.concat(day)
 {
+ const offsets=new Function(script.slice(script.indexOf('function dayGuideOffsets('),script.indexOf('function draw('))+';return dayGuideOffsets')()
+ for(const n of [1,3,5,15]){
+   const bars=aggregate(day,n)
+   assert.deepEqual(bars.flatMap((bar,i)=>offsets(bar).map(offset=>[i,offset])),[[255/n,0.5],[285/n,0.5]])
+ }
+ assert.deepEqual(aggregate(night,3).flatMap(offsets),[])
+ assert.deepEqual(aggregate(day,3).slice(0,85).flatMap(offsets),[])
+ assert.deepEqual(aggregate(day,3).slice(86).flatMap(offsets),[0.5])
+ assert.deepEqual(aggregate(day,60).flatMap(offsets),[15.5/60,45.5/60])
+ for(let n=1;n<=300;n++){
+   const guides=aggregate(day,n).flatMap((bar,i)=>offsets(bar).map(x=>x+i))
+   assert.equal(guides.length,2)
+   assert(guides[0]<guides[1])
+ }
+ console.log('TX day session time guides OK')
+}
+{
  const button={},plot={},list={replaceChildren(){this.rows=[]},append(row){this.rows.push(row)}}
  const clock=t=>new Date(t+28800000).toISOString().slice(0,16).replace('T',' ')
  const ctx={save(){},restore(){},setLineDash(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fillRect(){},fillText(){}}
