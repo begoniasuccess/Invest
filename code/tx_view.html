@@ -109,7 +109,11 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 .toolset>label,.caption{color:#52697c;font-size:13px}
 .instrument{font-size:17px;letter-spacing:.4px;border-left:4px solid #078377;padding-left:9px}
 .push{margin-left:auto}
-#day{max-width:190px;font-weight:600}
+#day{max-width:265px;font-weight:600}
+#legend .expiry{display:inline-block;margin-right:8px;padding:0 7px;border-radius:4px;font-size:12px;font-weight:600;background:#e4ebf0;color:#526578}
+#legend .expiry.W{background:#e1e9ff;color:#324f9a}
+#legend .expiry.F{background:#f1e4fc;color:#714195}
+#legend .expiry.M{background:#ffedcf;color:#865308}
 #older,#newer{font-size:20px;line-height:20px;width:32px}
 #latest,#chartRefresh button{color:#086d63}
 .segments{gap:2px;border-radius:8px;background:#eff4f7;padding:3px}
@@ -940,9 +944,46 @@ function syncDayLink(day){
    }
  }catch{}
 }
+// TAIFEX optIndxFSP (TXO) through 2026-12-30. 2027 is scheduled only
+// (notices 1150003597, 1150202450). Never infer holidays from gaps in the chart.
+const txoExpiries=new Map()
+function buildTxoExpiries(){
+ const exceptions={
+   '2025-01-01':'2025-01-02','2025-01-29':'2025-02-03','2025-10-10':'2025-10-13','2025-10-24':'2025-10-27',
+   '2026-02-13':null,'2026-02-18':'2026-02-23','2026-02-20':null,'2026-02-27':'2026-03-02',
+   '2026-04-03':'2026-04-07','2026-05-01':'2026-05-04','2026-06-19':'2026-06-22','2026-07-10':'2026-07-13',
+   '2026-09-25':'2026-09-29','2026-10-09':'2026-10-12','2026-10-23':'2026-10-27','2026-12-25':'2026-12-28',
+   '2027-01-01':'2027-01-04','2027-02-03':'2027-02-11','2027-02-05':null,'2027-02-10':null,
+   '2027-04-30':'2027-05-03','2027-06-09':'2027-06-10','2027-09-15':'2027-09-16','2027-12-24':'2027-12-27',
+   '2027-12-31':null // Outside the verified calendar.
+ }
+ for(let t=Date.UTC(2025,0,1);t<Date.UTC(2028,0,1);t+=86400000){
+   const date=new Date(t),weekday=date.getUTCDay(),nominal=date.toISOString().slice(0,10)
+   if(weekday!==3&&!(weekday===5&&nominal>='2025-07-11'))continue
+   const day=Object.hasOwn(exceptions,nominal)?exceptions[nominal]:nominal
+   if(!day)continue
+   const week=Math.ceil(date.getUTCDate()/7)
+   const kind=weekday===5?'F':week===3?'M':'W'
+   const code=nominal.slice(0,7).replace('-','')+(kind==='M'?'':kind+week)
+   const name={W:'週三選',F:'週五選',M:'月選'}[kind]
+   const label=name+(day>'2026-12-30'?'預定結算':'結算')
+   txoExpiries.set(day,{kind,code,label,title:'TXO '+code+' · '+day+(day!==nominal?'（由 '+nominal+' 順延）':'')})
+ }
+}
+buildTxoExpiries()
+function expiryBadge(day){
+ const info=txoExpiries.get(day)
+ const fallback=day<'2025-01-01'||day>'2027-12-31'?'結算日待確認':day>='2027-01-01'?'無預定結算':'非結算日'
+ const badge=node('span',info?.label||fallback,'expiry '+(info?.kind||''))
+ badge.title=info?.title||'臺指選擇權（TXO）· '+day
+ return badge
+}
 function dayOptions(rows,preferred){
  const day=$('day')
- day.replaceChildren(...rows.map(r=>new Option(r.trade_date+(r.core?' · 第一階段':''),r.trade_date)))
+ day.replaceChildren(...rows.map(r=>{
+   const expiry=txoExpiries.get(r.trade_date)
+   return new Option([r.trade_date,expiry?.label,r.core?'第一階段':''].filter(Boolean).join(' · '),r.trade_date)
+ }))
  if(rows.length)day.value=chooseDay(rows,preferred)
  const ix=day.selectedIndex
  $('newer').disabled=ix<=0
@@ -2885,6 +2926,7 @@ function draw(){
  text(clock(view[i].stamp).slice(5),Math.max(0,Math.min(w-95,x(i)-40)),h-6)
  }
  $('legend').append(node('b',barTime(cur)+' '+(cur.session==='day'?'日盤':'夜盤')),node('span','　開 '+fmt(cur.o)+'　高 '+fmt(cur.h)+'　低 '+fmt(cur.l)+'　收 '+fmt(cur.c)+'　量 '+(cur.volume>=1000?(cur.volume/1000).toFixed(2)+'K ('+fmt(cur.volume)+')':fmt(cur.volume))))
+ $('legend').prepend(expiryBadge(loadedDay))
  const previous=filtered[Number($('range').value)+selected-1]
  if(previous?.end+60000===cur.stamp&&previous.session===cur.session&&previous.c>0){
    const change=cur.c-previous.c

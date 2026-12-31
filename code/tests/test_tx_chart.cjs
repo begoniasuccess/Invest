@@ -10,6 +10,23 @@ const night=minutes('2026-12-18T15:00:00+08:00',840,'night')
 const day=minutes('2026-12-21T08:45:00+08:00',300,'day')
 const rows=night.concat(day)
 {
+ const calendar=new Function(script.slice(script.indexOf('const txoExpiries='),script.indexOf('function expiryBadge('))+';return txoExpiries')()
+ const code=day=>calendar.get(day)?.code
+ assert.equal(code('2025-07-04'),undefined)
+ assert.equal(code('2025-07-11'),'202507F2')
+ assert.equal(code('2025-02-03'),'202501W5')
+ assert.equal(code('2026-02-23'),'202602')
+ assert.equal(code('2026-12-16'),'202612')
+ assert.equal(code('2026-12-23'),'202612W4')
+ assert.equal(code('2026-12-25'),undefined)
+ assert.equal(code('2026-12-28'),'202612F4')
+ assert.equal(code('2027-01-04'),'202701F1')
+ assert.equal(code('2027-02-11'),'202702W1')
+ assert.equal(calendar.get('2027-02-11').label,'週三選預定結算')
+ assert.equal([...calendar.keys()].filter(day=>day<'2027').length,180)
+ console.log('TXO trading day settlement labels OK')
+}
+{
  const {offsets,grid}=new Function(script.slice(script.indexOf('function dayGuideOffsets('),script.indexOf('function draw('))+';return {offsets:dayGuideOffsets,grid:priceGrid}')()
  assert.deepEqual(grid(37991,38132),[38000,38050,38100])
  assert.deepEqual(grid(38000,38050),[38000,38050])
