@@ -723,6 +723,9 @@ if __name__ == "__main__":
     if args.claim and result == "need_capture":
         print(claim())
         raise SystemExit(0)
+    if result != "busy":
+        import tx_chart_store
+        tx_chart_store.after_import()
     print(result)
     info = status()
     print(info.get("target"), info.get("reason"), len(info.get("issues", [])))

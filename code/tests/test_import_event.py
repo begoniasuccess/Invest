@@ -15,7 +15,8 @@ class DownloadTests(unittest.TestCase):
                 import_event.handle("other")
 
     @patch("import_event.time.sleep")
-    def test_tx(self, sleep):
+    @patch("tx_chart_store.after_import")
+    def test_tx(self, refresh, sleep):
         with patch.object(tx_inbox, "downloads", return_value=iter([])), \
              patch.object(tx_inbox, "daily_files", return_value=iter([])), \
              patch.object(tx_worker, "drain", side_effect=["busy", "need_capture"]) as drain:
@@ -24,4 +25,5 @@ class DownloadTests(unittest.TestCase):
             with patch.object(tx_inbox, "downloads", return_value=iter([True])):
                 self.assertTrue(import_event.handle("tx"))
             self.assertEqual(drain.call_count, 2)
+            refresh.assert_called_once_with()
             sleep.assert_any_call(3.2)

@@ -13,3 +13,4 @@ markdown-it-py>=3.0,<5
 
 Pillow>=11.3,<13
 openpyxl>=3.1,<4
+quickjs-ng==0.18.0.2

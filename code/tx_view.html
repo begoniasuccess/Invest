@@ -922,11 +922,102 @@ async function refresh(){
  $('sync').textContent='檢視更新 '+clock(Date.now())
  }catch{fail()}
 }
+async function chartPost(path,body){
+ const payload=JSON.stringify(body)
+ const response=await fetch('./'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Invest-TX':'1'},
+   body:payload,keepalive:!body.import&&new Blob([payload]).size<60000})
+ if(!response.ok)throw Error(response.status)
+ return response.json()
+}
+// PostgreSQL owns the saved state. Keep unsent edits locally across reloads.
+let baseline={},settingsCache={},saving=false,saveTimer,conflict=false
+const pendingKey='tx-pg-pending-v1'
+const localStorage={
+ getItem:key=>settingsCache[key]??null,
+ setItem(key,value){
+   if(settingsCache[key]===value)return
+   settingsCache[key]=value
+   scheduleSave()
+ },
+ removeItem(key){this.setItem(key,null)}
+}
+function changes(){
+ const data={},before={}
+ for(const [key,v] of Object.entries(settingsCache)){
+   if((baseline[key]??null)===v)continue
+   data[key]=v
+   before[key]=baseline[key]??null
+ }
+ return {data,before}
+}
+function scheduleSave(){
+ const pending=changes()
+ try{
+   if(Object.keys(pending.data).length)window.localStorage.setItem(pendingKey,JSON.stringify(pending))
+   else window.localStorage.removeItem(pendingKey)
+ }catch{
+   $('favSync').textContent='本機暫存無法使用，正在同步至資料庫。'
+ }
+ clearTimeout(saveTimer)
+ saveTimer=setTimeout(flushSettings,150)
+}
+function acceptFolders(value){
+ if(settingsCache[favoriteKey]===value)return
+ settingsCache[favoriteKey]=value
+ favorites=readFavorites()
+ if(activeFolder)browseFolder(activeFolder,false)
+ renderFavorites()
+}
+async function flushSettings(){
+ if(saving||conflict)return
+ const body=changes()
+ if(!Object.keys(body.data).length)return
+ saving=true
+ try{
+   const {data}=await chartPost('chart-state',body)
+   for(const [key,v] of Object.entries(body.data)){
+     baseline[key]=data[key]??null
+     if(key===favoriteKey&&settingsCache[key]===v)acceptFolders(data[key])
+   }
+   scheduleSave()
+   $('favSync').textContent='已同步至資料庫'
+ }catch(e){
+   conflict=e.message==='409'
+   $('error').textContent=conflict?'其他分頁或背景已更新，請重新整理核對。':'資料庫同步失敗，稍後重試。'
+   if(!conflict)saveTimer=setTimeout(flushSettings,5000)
+ }finally{saving=false}
+}
+async function openSettings(){
+ let state=await api('./chart-state')
+ let disk
+ try{disk=window.localStorage}catch{}
+ if(!disk&&state.migrated){
+   baseline=state.data
+   settingsCache={...baseline}
+   window.addEventListener('pagehide',flushSettings)
+   return
+ }
+ if(!state.migrated){
+   const data=Object.fromEntries(Object.keys(disk).filter(k=>/^tx-(chart-|markers-v1:)/.test(k)).map(k=>[k,disk[k]]))
+   state=await chartPost('chart-state',{import:true,data})
+ }
+ baseline=state.data
+ settingsCache={...baseline}
+ const pending=JSON.parse(disk.getItem(pendingKey)||'null')
+ if(pending){
+   for(const [key,v] of Object.entries(pending.data)){
+     if((baseline[key]??null)===pending.before[key])settingsCache[key]=v
+     else if((baseline[key]??null)!==v){
+       disk.setItem('tx-pg-conflict-'+Date.now(),JSON.stringify(pending))
+       $('error').textContent='有其他版本，已保留本機未同步的編輯備份。'
+     }
+   }
+   scheduleSave()
+ }
+ window.addEventListener('pagehide',flushSettings)
+}
 const viewKey='tx-chart-view-v1'
 let lastView={},loadedDay='',zoomBars=0
-if(charts){
- try{lastView=JSON.parse(localStorage.getItem(viewKey))||{}}catch{}
-}
 function chooseDay(days,...preferred){
  return preferred.find(day=>days.some(d=>d.trade_date===day))||days[0]?.trade_date
 }
@@ -1244,7 +1335,7 @@ function mergeAttackResults(folder,results){
  }
  return {...folder,days:[...days].sort().reverse(),attackRule:{...rule,checked,autoDays:[...auto]}}
 }
-let favoriteScan=0,checkingDays=false,retryFavorites=false
+let checkingDays=false
 function hasAutoFolders(){
  return favorites.some(f=>f.attackRule?.enabled)
 }
@@ -1255,118 +1346,22 @@ function ruleMatches(rule,bars,rows,prior,core){
  return matchesDay(dayMarkers(bars,rows,prior,rule.limits,rule.study,core,b=>inRuleWindow(b,rule)),rule)
 }
 async function syncAttackFavorites(){
- const rules=favorites.filter(f=>f.attackRule?.enabled).map(f=>({folder:f,rule:folderRule(f)}))
- if(!rules.length||!dates.length)return
- retryFavorites=true
- const id=++favoriteScan
- let snapshot=favorites
- const current=()=>id===favoriteScan&&favorites===snapshot
- const status=$('favSync')
- status.textContent='正在核對 '+rules.length+' 個自動收藏分類…'
- try{
-   const versions=markerVersions||await api('./marker-versions')
-   if(!current())return
-   markerVersions=versions
-   const days=dates.slice().reverse(),keys=markerKeys(days,versions)
-   let previous=null,failed=0,added=0,removed=0
-   const jobs=[]
-   for(const [i,row] of days.entries()){
-     const day=row.trade_date,own=favoriteVersion(row,versions)
-     const pending=[]
-     for(const {folder,rule} of rules){
-       const version=needsHistory(rule)?keys[i]:own
-       if(!version){failed++;continue}
-       if(folder.attackRule.checked[day]!==version)pending.push({name:folder.name,rule,version})
-     }
-     if(pending.length)jobs.push({day,row,stamp:keys[i],previous,pending})
-     if(row.grade!=='review')previous={row,stamp:keys[i]}
-   }
-   const seed=jobs.length?await api('./marker-seed').catch(()=>({})):{}
-   const summary=(row,stamp)=>{
-     const day=row.trade_date
-     if(readSummary(day,stamp))return dayIndex.get(day)
-     if(validSummary(seed[day],stamp))return seed[day]
-   }
-   const fetchRows=async row=>{
-     const rows=await api('./minute?day='+row.trade_date+(row.core?'&core=true':''))
-     if(rows.length!==row.rows_n)throw Error('分鐘筆數待核對')
-     return rows
-   }
-   async function evaluate({day,row,stamp,previous,pending}){
-     const cached=summary(row,stamp)
-     let bars,minutes,history
-     const results=[]
-     for(const {name,rule,version} of pending){
-       // A positive summary still needs candle times for a narrower window.
-       let match=cached?matchesDay(summaryMarkers(cached,rule.limits,rule.study),rule):false
-       if(!cached||(match&&!windowCoversMarkers(rule))){
-         if(!bars){
-           minutes=await fetchRows(row)
-           bars=aggregate(minutes,3)
-           if(bars.filter(b=>b.session==='day').length!==100)throw Error('日盤未齊')
-         }
-         if(rule.session!=='day'&&bars.filter(b=>b.session==='night').length!==280)throw Error('夜盤未齊')
-         if(needsHistory(rule)&&previous&&!history){
-           const prior=summary(previous.row,previous.stamp)
-           history=prior?previousBars(prior):aggregate((await fetchRows(previous.row)).filter(b=>b.session==='day'),3)
-         }
-         match=ruleMatches(rule,bars,minutes,history||[],row.core)
-       }
-       results.push({name,day,version,match})
-     }
-     return results
-   }
-   const buffer=new Map()
-   for(let i=0;i<jobs.length;i+=3){
-     if(!current())return
-     const batch=await Promise.allSettled(jobs.slice(i,i+3).map(evaluate))
-     if(!current())return
-     for(const item of batch){
-       if(item.status==='rejected'){failed++;continue}
-       for(const result of item.value){
-         if(!buffer.has(result.name))buffer.set(result.name,[])
-         buffer.get(result.name).push(result)
-       }
-     }
-     const done=i+batch.length
-     if(buffer.size&&(done%24===0||done===jobs.length)){
-       const next=favorites.map(f=>buffer.has(f.name)?mergeAttackResults(f,buffer.get(f.name)):f)
-       for(const [j,f] of next.entries()){
-         if(f===favorites[j])continue
-         const before=new Set(favorites[j].days),after=new Set(f.days)
-         for(const d of after)if(!before.has(d))added++
-         for(const d of before)if(!after.has(d))removed++
-       }
-       if(!saveFavorites(next,activeFolder,true))throw Error('收藏未儲存')
-       snapshot=favorites
-       buffer.clear()
-     }
-     status.textContent='自動收藏核對中 '+done+' / '+jobs.length+' 日 · 新增 '+added+' 筆 · 移除 '+removed+' 筆'
-   }
-   if(!current())return
-   retryFavorites=failed>0
-   status.textContent=rules.length+' 個自動分類 · 共 '+days.length+' 日 · 新增 '+added+' 筆 · 移除 '+removed+' 筆'+
-     (failed?' · 待重試 '+failed+' 項':'')+' · '+clock(Date.now()).slice(11)
- }catch{
-   if(id!==favoriteScan)return
-   retryFavorites=true
-   status.textContent='自動收藏未完成，稍後會重試。'
- }
+ await flushSettings()
+ if(saving||conflict||settingsCache[favoriteKey]!==baseline[favoriteKey])return
+ const {data}=await api('./chart-state')
+ if(saving||settingsCache[favoriteKey]!==baseline[favoriteKey])return
+ baseline[favoriteKey]=data[favoriteKey]
+ acceptFolders(data[favoriteKey])
 }
-async function checkFavoriteDays(force=false){
- if(!hasAutoFolders()||checkingDays||document.hidden||$('refresh').disabled||!$('cancelFind').hidden)return
+async function checkFavoriteDays(){
+ if(checkingDays||document.hidden||$('refresh').disabled||!$('cancelFind').hidden)return
  checkingDays=true
  try{
    const latest=await api('./chart-days')
-   if(!hasAutoFolders()||$('refresh').disabled||!$('cancelFind').hidden)return
    if(latest.length!==dates.length||latest.some((r,i)=>r.trade_date!==dates[i].trade_date||r.core!==dates[i].core))
      await chartRefresh()
-   else if(force||retryFavorites){
-     markerVersions=null
-     await syncAttackFavorites()
-   }
+   else await syncAttackFavorites()
  }catch{
-   retryFavorites=true
    $('favSync').textContent='交易日清單讀取失敗，稍後會重試。'
  }finally{checkingDays=false}
 }
@@ -1386,25 +1381,15 @@ function initFavorites(){
    if(renaming)saveFavorites(favorites.map(f=>f.name===renaming?{...f,name}:f),activeFolder===renaming?name:activeFolder)
    else if(day)saveFavorites([...favorites,{name,days:[day]}])
  }
- window.addEventListener('storage',e=>{
-   if(e.key!==favoriteKey&&e.key!==null)return
-   try{favorites=readFavorites()}catch{return}
-   editFolder(null)
-   if(activeFolder)browseFolder(activeFolder,false)
-   renderFavorites()
- })
  setInterval(checkFavoriteDays,180000)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkFavoriteDays()})
 }
 async function chartRefresh(){
- favoriteScan++
  const active=dateSearch
  stopFinding()
  $('dateStatus').textContent=''
  $('dateToggle').disabled=$('findDays').disabled=$('refresh').disabled=true
  $('allDays').hidden=true
- dayIndex.clear()
- markerVersions=null
  try{
   dates=await api('./chart-days')
   const old=chooseDay(dates,$('day').value,params.get('day'),lastView.day)
@@ -1958,7 +1943,6 @@ function initMarkers(){
  }else updateMarkerPanel()
 }
 const dayIndex=new Map()
-let markerVersions=null
 let dateSearch=null,scanId=0,indexSettings=''
 function markerOn(check){
  return Boolean(check?.checked||dateSearch?.ids.includes(check?.id))
@@ -2100,42 +2084,12 @@ async function findDays(query,resume=false){
  $('findDays').disabled=true
  $('cancelFind').hidden=false
  const status=$('dateStatus')
- let history=[],computed=0,saved=true
  try{
-   // Oldest first: the simulation needs the last eligible session, even if it isn't a match.
-   const days=dates.slice().reverse()
-   status.textContent='正在核對交易日資料版本…'
-   const versions=markerVersions||await api('./marker-versions')
+   status.textContent='正在查詢標記索引…'
+   const found=new Set(await chartPost('chart-search',{...query,limits,study}))
    if(token!==scanId)return
-   markerVersions=versions
-   const keys=markerKeys(days,versions)
-   const missing=days.filter((r,i)=>!readSummary(r.trade_date,keys[i]))
-   if(missing.length){
-     const seed=await api('./marker-seed').catch(()=>({}))
-     if(token!==scanId)return
-     days.forEach(({trade_date:day},i)=>{
-       if(!dayIndex.has(day)&&validSummary(seed[day],keys[i]))
-         saved=storeSummary(day,seed[day])&&saved
-     })
-   }
-   const pending=days.filter(r=>!dayIndex.has(r.trade_date)).length
-   for(let i=0;i<days.length;i+=3){
-     if(pending)status.textContent='沿用 '+(days.length-pending)+' 日 · 補算 '+computed+' / '+pending+' 日'
-     const batch=days.slice(i,i+3)
-     const data=await Promise.all(batch.map(r=>dayIndex.has(r.trade_date)?null:
-       api('./minute?day='+r.trade_date+(r.core?'&core=true':''))))
-     if(token!==scanId)return
-     for(const [j,r] of batch.entries()){
-       if(data[j]){
-         const entry=summarizeDay(data[j],history,r.core,keys[i+j])
-         saved=storeSummary(r.trade_date,entry)&&saved
-         computed++
-       }
-       if(r.grade!=='review')history=previousBars(dayIndex.get(r.trade_date))
-     }
-   }
-   const hits=dates.filter(r=>matchesDay(summaryMarkers(dayIndex.get(r.trade_date),limits,study),query))
-   const stats=' · 沿用 '+(days.length-computed)+' 日，補算 '+computed+' 日'+(saved?'':'（部分結果僅本頁可用）')
+   const hits=dates.filter(r=>found.has(r.trade_date))
+   const stats=' · 資料庫索引'
    if(!hits.length){
      resetDates('沒有符合的交易日，已顯示全部日期。'+stats)
      await loadDay()
@@ -2996,7 +2950,9 @@ function change(i){$('day').selectedIndex=i;loadDay()}
 $('older').onclick=()=>change($('day').selectedIndex+1)
 $('newer').onclick=()=>change($('day').selectedIndex-1)
 $('latest').onclick=()=>change(0)
-if(charts){
+async function startChart(){
+ await openSettings()
+ try{lastView=JSON.parse(localStorage.getItem(viewKey))||{}}catch{}
  for(const n of [1,3,5,10,15,30,60]){
   const b=node('button',n+' 分')
   b.value=n;b.onclick=()=>setPeriod(n);$('scales').append(b)
@@ -3022,6 +2978,9 @@ if(charts){
  }
  setPeriod(period)
  $('refresh').onclick=chartRefresh;window.onresize=draw;chartRefresh()
+}
+if(charts){
+ startChart().catch(()=>{$('error').textContent='無法載入圖表設定，請確認資料庫連線後重新整理。'})
 }else{
  $('refresh').onclick=refresh;refresh();setInterval(refresh,60000)
 }

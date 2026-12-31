@@ -21,6 +21,8 @@ def handle(kind):
             time.sleep(delay)
         result = tx_worker.drain()
         if result != "busy":
+            import tx_chart_store
+            tx_chart_store.after_import()
             return result not in ("retry", "blocked")
     return False
 

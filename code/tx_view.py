@@ -16,6 +16,7 @@ from psycopg.rows import dict_row
 from common import db
 from tx_offline import process
 import tx_worker
+import tx_chart_store as store
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -192,6 +193,8 @@ def check_local(request):
 async def worker(request: Request):
     check_local(request)
     result = await run_in_threadpool(tx_worker.run, force=True)
+    if result != "busy":
+        await run_in_threadpool(store.after_import)
     return {"status": result}
 
 
@@ -219,7 +222,10 @@ async def offline(request: Request, day: date):
         data = json.loads(body)
         if not isinstance(data, dict) or set(data) not in (set(), {"payload"}, {"fingerprint"}):
             raise ValueError()
-        return await run_in_threadpool(guarded_process, day, **data)
+        result = await run_in_threadpool(guarded_process, day, **data)
+        if "fingerprint" in data:
+            await run_in_threadpool(store.after_import)
+        return result
     except (json.JSONDecodeError, UnicodeError, RecursionError, TypeError, OverflowError):
         raise HTTPException(400, "JSON 格式錯誤") from None
     except ValueError as exc:
@@ -287,6 +293,8 @@ def marker_seed():
 @app.get("/minute")
 def minute(day: date, core: bool = False):
     with connect() as c:
+        # A worker process costs more than a single indexed session on Windows.
+        c.execute("SET LOCAL max_parallel_workers_per_gather=0")
         if core:
             rows = c.execute("SELECT stamp, session, payload FROM tx.core_1m "
                              "WHERE trade_date=%s ORDER BY stamp", (day,)).fetchall()
@@ -347,3 +355,28 @@ def daily(year: int = Query(0, ge=0, le=2100)):
         raw=groups.get(d,{})
         rows.append(dict(day=d,**assess(raw,legacy.get(d),variants.get(d,()),d in calendar)))
     return dict(years=years,year=year,spans=spans,rows=rows)
+
+
+@app.get("/chart-state")
+def chart_state():
+    with connect() as c:
+        c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        return store.state(c)
+
+
+@app.post("/chart-state")
+async def chart_save(request: Request):
+    check_local(request)
+    return await run_in_threadpool(store.save, await request.json())
+
+
+@app.post("/chart-search")
+async def chart_search(request: Request):
+    check_local(request)
+    rule = await request.json()
+
+    def search():
+        with connect() as c:
+            return sorted(store.search(c, rule))
+
+    return await run_in_threadpool(search)
