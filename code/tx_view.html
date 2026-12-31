@@ -455,7 +455,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
  <label><input type="checkbox" id="autoPN" checked>▽ 空方攻擊、價格未跟上</label>
  <button id="resetAuto">還原當日自動畫線</button>
 </div>
-<small>日盤 13:00 前符合條件的 3 分 K 收完後，高低線從該棒往右延伸。手動畫線與修改按交易日保存在此瀏覽器。主散方向 ±2,000、±4,000 固定線不可編輯。</small>
+<small>日盤 13:00 前符合條件的 3 分 K 收完後，高點、低點與收盤價（深灰色）各從該棒往右延伸。手動畫線與修改按交易日儲存。主散方向 ±2,000、±4,000 固定線不可編輯。</small>
 <span id="lineWarning" role="status"></span>
 <div id="levelList"></div></details>
 <div id="legend"></div>
@@ -2359,12 +2359,16 @@ function attackLevels(bars,attackMin,moveMax){
    if(time<'08:45'||time>='13:00')continue
    const kind=setup(bar,bars[i-1],attackMin,Infinity,moveMax).find(k=>k==='P'||k==='PN')
    if(!kind)continue
-   for(const edge of ['h','l']){
+   const bull=kind==='P'
+   for(const [edge,name,color] of [
+     ['h','高點',bull?'#d74343':'#828c98'],
+     ['l','低點',bull?'#828c98':'#d74343'],
+     ['c','收盤價','#454b52']
+   ]){
      if(!Number.isFinite(bar[edge]))continue
-     const high=edge==='h',bull=kind==='P'
      result.push({source:bar.stamp+'/'+kind+'/'+edge,kind,confirmedAt:bar.end,
-       label:(bull?'△ ':'▽ ')+time+(high?' 高點':' 低點'),value:bar[edge],
-       color:high===bull?'#d74343':'#828c98',style:'solid',width:1})
+       label:(bull?'△ ':'▽ ')+time+' '+name,value:bar[edge],
+       color,style:'solid',width:1})
    }
  }
  return result
