@@ -366,6 +366,15 @@ assert.equal(chooseDay(days,'',null,'20'),'23')
  candles[74].attack=[0,0]
  Object.assign(candles[75],{attack:[220,0],c:99})
  assert(!check()) // 12:30 is excluded
+ candles[74].attack=[220,0]
+ candles[75].attack=[0,0]
+ for(const bar of candles.slice(75))bar.c=100
+ for(const bar of candles.slice(82,85))bar.c=102
+ assert(check())
+ breakout.before1300=true
+ assert(!check()) // 12:57 bar closes at 13:00
+ candles[81].c=102
+ assert(check()) // 12:54 bar closes at 12:57
  const both={...legacy,mode:'all'}
  ticks[0].attack=[220,0];ticks[2].c=99
  ticks[3].attack=[0,220];ticks[5].c=101

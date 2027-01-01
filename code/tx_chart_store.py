@@ -123,7 +123,7 @@ DEFAULT = dict(ids=["setupP", "setupPN"], mode="any", session="day", start="08:4
                end="13:00", limits=dict(attackMin=220, orderMin=200, moveMax=-1), study=False)
 
 
-def confirmed_breakouts(c, signals):
+def confirmed_breakouts(c, signals, before_1300=False):
     """Check later bars in the same session, including bars after the signal cutoff."""
     if not signals:
         return set()
@@ -148,17 +148,20 @@ def confirmed_breakouts(c, signals):
     """, {"days": list(signals)})
     hits = set()
     for day, group in groupby(rows, lambda row: row["trade_date"]):
-        if three_above_high(group, signals[day]):
+        if three_above_high(group, signals[day], before_1300):
             hits.add(str(day))
     return hits
 
 
-def three_above_high(bars, signals):
+def three_above_high(bars, signals, before_1300=False):
     # The lowest earlier signal high suffices. A new signal cannot confirm itself.
     level = previous = None
     streak = 0
     for bar in bars:
         stamp = bar["start_ms"]
+        # Taipei day session. The 12:57 bar closes exactly at 13:00.
+        if before_1300 and (stamp // 60000 + 480) % 1440 + 3 >= 13 * 60:
+            break
         if previous is None or stamp != previous + 180000:
             streak = 0
         streak = streak + 1 if level is not None and bar["close"] > level else 0
@@ -192,7 +195,8 @@ def search(c, rule, days=None):
         GROUP BY day HAVING count(DISTINCT marker)>=%(n)s
     """, params)
     if confirm:
-        return confirmed_breakouts(c, {r["day"]: set(r["stamps"]) for r in matches})
+        return confirmed_breakouts(c, {r["day"]: set(r["stamps"]) for r in matches},
+                                   rule.get("before1300", False))
     return {str(r["day"]) for r in matches}
 
 
