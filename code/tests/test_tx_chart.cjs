@@ -56,7 +56,7 @@ const rows=night.concat(day)
  const Option=function(){},session='day',disk=new Map()
  const localStorage={getItem:k=>disk.get(k),setItem:(k,v)=>disk.set(k,v)}
  ${script.slice(script.indexOf('function attackDelta('),script.indexOf('function goldSignal('))}
- ${script.slice(script.indexOf('function setup('),script.indexOf('const divTypes='))}
+ ${script.slice(script.indexOf('function setup('),script.indexOf('function showTool('))}
  const allGroups=[['主散方向','direction']]
  let loadedDay='Monday',view=[]
  const step=10
@@ -157,10 +157,10 @@ const {bandIndex,setup,goldSignal,goldTrade}=new Function(script.slice(script.in
 assert.deepEqual([null,undefined,0,2000,-2000,2001,-2001,4000,-4000,4001,-4001].map(bandIndex),
  [-1,-1,-1,-1,-1,0,1,0,1,2,3])
 const inputs=day.slice(0,3).map((r,i)=>({...r,attack:[[210,90],[280,130],[170,170]][i],
- direction:[i,2,3],orders:[i,4,5],money:[i,6,7,8],flow:i}))
+ direction:[i,2,3],orders:[i,4,5],flow:i}))
 const merged=aggregate(inputs,3)[0]
 assert.deepEqual(merged.attack,[660,390])
-for(const key of ['direction','orders','money','flow'])assert.deepEqual(merged[key],inputs[2][key])
+for(const key of ['direction','orders','flow'])assert.deepEqual(merged[key],inputs[2][key])
 assert.deepEqual(setup(merged,null,220,200),['A','P'])
 assert.deepEqual(aggregate(inputs,1)[2].attack,[170,170])
 inputs[1].attack[0]=null
@@ -210,7 +210,7 @@ const buttons=panels.map(key=>({
 controls.toolTabs={querySelectorAll:()=>buttons}
 for(const key of panels)controls[key]={hidden:true}
 controls.moveMax={valueAsNumber:-1}
-const marks=['setupA','setupAN','setupB','setupBN','setupP','setupPN','setupG','setupC2','simEntry','simWatch','simProtect','simExtend','simExit','studyOnly'].map(id=>controls[id]={id,checked:false})
+const marks=['setupA','setupAN','setupB','setupBN','setupP','setupPN','setupG','setupC2','simEntry','simWatch','simProtect','simExtend','simExit'].map(id=>controls[id]={id,checked:false})
 const layout=new Function('localStorage','$',`
  let session='all',groups=[['主散方向','direction']]
  ${script.slice(script.indexOf('function showTool('),script.indexOf('function paneControls('))}
@@ -391,7 +391,7 @@ assert.equal(chooseDay(days,'',null,'20'),'23')
 console.log('TX zoom and date preference OK')
 
 const setupApplies=new Function(script.slice(script.indexOf('function setupApplies('),script.indexOf('function drawSetup('))+';return setupApplies')()
-const plotKeys=['direction','attack','orders','money','flow','iv','atm']
+const plotKeys=['direction','attack','orders','flow','iv','atm']
 assert.deepEqual(plotKeys.filter(k=>setupApplies('A',k)),['attack'])
 assert.deepEqual(plotKeys.filter(k=>setupApplies('B',k)),['orders'])
 for(const kind of ['P','PN','G'])assert.deepEqual(plotKeys.filter(k=>setupApplies(kind,k)),['attack'])
@@ -399,7 +399,7 @@ assert.ok(!plotKeys.some(k=>setupApplies(null,k)))
 console.log('TX subplot markers OK')
 
 const {allGroups,plots,guide,seriesColor}=new Function(script.slice(script.indexOf('const allGroups='),script.indexOf('function renderGuide('))+';return {allGroups,plots,guide,seriesColor}')()
-assert.deepEqual(allGroups.map(g=>g[1]),['direction','attack','orders','money','flow'])
+assert.deepEqual(allGroups.map(g=>g[1]),['direction','attack','orders','flow'])
 for(const [,key,count] of allGroups){
  assert.equal(guide[key].labels.length,count)
  assert.equal(plots[key].length,count)
@@ -409,27 +409,22 @@ assert.deepEqual(guide.direction.labels,['散戶','大戶','總和'])
 assert.deepEqual(guide.attack.labels,['多方攻擊','空方攻擊'])
 assert.deepEqual(guide.flow.labels,['OPOF'])
 assert.deepEqual(guide.orders.labels,['大戶掛單','散戶成交','市場掛單'])
-assert.deepEqual(guide.money.labels,['Call-總和','Put-總和','Call-主力','Put-主力'])
 assert.deepEqual(plots.orders.map(p=>p[0]),['bar','bar','line'])
-assert.deepEqual(plots.money.map(p=>p[0]),['bar','bar','line','line'])
 assert.equal(seriesColor(plots.flow[0],-1),plots.flow[0][2])
 assert.equal(seriesColor(plots.flow[0],0),plots.flow[0][1])
 console.log('TX indicator guide OK')
 
-const markDivergences=new Function(script.slice(script.indexOf('function opposite('),script.indexOf('function showTool('))+';return markDivergences')()
 {
- const {matchesDay,dayMarkers}=new Function('markDivergences','bandIndex','setup','goldSignal','goldTrade',
+ const {matchesDay,dayMarkers}=new Function('bandIndex','setup','goldSignal','goldTrade',
    script.slice(script.indexOf('function matchesDay('),script.indexOf('function stopFinding('))+
-   ';return {matchesDay,dayMarkers}')(markDivergences,bandIndex,setup,goldSignal,goldTrade)
+   ';return {matchesDay,dayMarkers}')(bandIndex,setup,goldSignal,goldTrade)
  const limits={attackMin:220,orderMin:200,moveMax:5}
  const bars=aggregate(day.slice(0,6),3)
  bars[0].attack=[220,0]
- bars[0].money=[2,1,2,1]
  bars[1].attack=[0,230]
  bars[1].direction=[0,0,-4001]
- bars[1].money=[-3,2,2,-3]
  const found=dayMarkers(bars,day,[],limits,false,false)
- assert(matchesDay(found,{ids:['setupA','setupAN','band3','flow0'],mode:'all'}))
+ assert(matchesDay(found,{ids:['setupA','setupAN','band3'],mode:'all'}))
  assert(matchesDay(found,{ids:['setupA','setupG'],mode:'any'}))
  assert(!matchesDay(found,{ids:['setupA','setupG'],mode:'all'}))
  assert(!matchesDay(found,{ids:[],mode:'all'}))
@@ -463,12 +458,12 @@ const markDivergences=new Function(script.slice(script.indexOf('function opposit
 }
 {
  const disk=new Map()
- const open=()=>new Function('aggregate','markDivergences','bandIndex','setup','goldSignal','goldTrade','localStorage',`
+ const open=()=>new Function('aggregate','bandIndex','setup','goldSignal','goldTrade','localStorage',`
    const dayIndex=new Map()
    ${script.slice(script.indexOf('function attackDelta('),script.indexOf('function goldSignal('))}
    ${script.slice(script.indexOf('function dayMarkers('),script.indexOf('function stopFinding('))}
    return {markerKeys,summarizeDay,summaryMarkers,dayMarkers,storeSummary,readSummary,dayIndex}
- `)(aggregate,markDivergences,bandIndex,setup,goldSignal,goldTrade,{
+ `)(aggregate,bandIndex,setup,goldSignal,goldTrade,{
    getItem:key=>disk.get(key),setItem:(key,value)=>disk.set(key,value)
  })
  const first=open(),days=['a','b','c','d'].map(trade_date=>({trade_date}))
@@ -481,7 +476,7 @@ const markDivergences=new Function(script.slice(script.indexOf('function opposit
  assert.deepEqual(review.map((v,i)=>v!==keys[i]),[false,false,true,false])
  assert.notEqual(first.markerKeys([days[0],{...days[1],core:true}],versions)[1],keys[1])
  const minutes=day.map((r,i)=>({...r,attack:i%2?[0,260]:[300,0],orders:[0,0,i*80],
-   direction:[0,0,i*40],money:i%5?[2,1,2,1]:[-3,2,2,-3]}))
+   direction:[0,0,i*40],}))
  for(let i=0;i<3;i++)assert(first.storeSummary(days[i].trade_date,first.summarizeDay(minutes,[],false,keys[i])))
  const next=open()
  assert.deepEqual(days.map((d,i)=>next.readSummary(d.trade_date,keys[i])),[true,true,true,false])
@@ -494,41 +489,6 @@ const markDivergences=new Function(script.slice(script.indexOf('function opposit
  assert(!next.readSummary('a',null))
  console.log('TX persistent day marker cache OK')
 }
-const sample=Array.from({length:22},(_,i)=>({session:'day',stamp:i*180000,money:[2,1,2,1]}))
-sample[1].money=sample[2].money=[-3,2,2,-3]
-sample[3].money=[3,-2,-2,3]
-sample[4].money=[null,-2,2,3]
-sample[5].money=[-3,2,2,-3]
-sample[7].money=[-3,2,2,-3]
-sample[8].money=[1,2,3,2]
-sample[9].money=[2,1,1,2]
-sample[11].money=sample[13].money=[-3,2,2,-3]
-markDivergences(sample)
-assert.deepEqual(sample[0].divs,[])
-assert.deepEqual(sample[1].studyDivs,[0,2,3])
-assert.deepEqual(sample[2].divs,[])
-assert.deepEqual(sample[3].divs,[1,2,3])
-assert.deepEqual(sample[3].studyDivs,[])
-assert.deepEqual(sample[5].divs,[3])
-assert.deepEqual(sample[7].studyDivs,[])
-assert.deepEqual(sample[11].studyDivs,[0,2,3])
-assert.deepEqual(sample[8].divs,[])
-assert.deepEqual(sample[9].divs,[1])
-assert.deepEqual(sample[13].divs,[0,2,3])
-assert.deepEqual(sample[13].studyDivs,[])
-sample[1].session='night'
-sample[7].stamp+=60000
-markDivergences(sample)
-assert.deepEqual(sample[1].divs,[])
-assert.deepEqual(sample[2].divs,[])
-assert.deepEqual(sample[7].divs,[])
-const nightFlow=sample.slice(0,3).map((r,i)=>({...r,session:'night',stamp:i*180000}))
-markDivergences(nightFlow)
-assert.deepEqual(nightFlow[1].divs,[0,2,3])
-nightFlow[1].stamp=300000
-markDivergences(nightFlow)
-assert.deepEqual(nightFlow[1].divs,[])
-console.log('TX flow divergence OK')
 
 const goldBars=Array.from({length:81},(_,i)=>{
  const stamp=(45+3*i)*60000
@@ -596,13 +556,12 @@ const presetTest=new Function('markerChecks','thresholds',`
  const period=3,refreshSetups=()=>{},saveLayout=()=>{},draw=()=>{},updateMarkerPanel=()=>{}
  personalMarks=readMarkers()
  return key=>{applyMarkers(key);return readMarkers()}
-`)([...marks,...['band0','flow0','flow1','flow2','flow3'].map(id=>({id,checked:true}))],
+`)([...marks,...['band0'].map(id=>({id,checked:true}))],
  ['attackMin','orderMin','moveMax'].map(id=>({id,value:17,get valueAsNumber(){return this.value}})))
 assert.deepEqual(presetTest('focus').ids,['setupG','simEntry','simExit'])
 assert.deepEqual(presetTest('protect').ids,['setupC2','simWatch','simProtect','simExit'])
 assert.equal(presetTest('replay').ids.length,7)
 assert.deepEqual(presetTest('attack'),{ids:['setupP','setupG'],thresholds:{attackMin:220,orderMin:17,moveMax:-1}})
-assert.deepEqual(presetTest('flow').ids,['studyOnly','flow0','flow1'])
 assert.deepEqual(presetTest('none').ids,[])
 assert.ok(presetTest('mine').ids.includes('band0'))
 assert.equal(presetTest('mine').thresholds.attackMin,17)
@@ -611,7 +570,7 @@ console.log('TX marker presets OK')
 const markerNotes=new Function(script.slice(script.indexOf('function markerNotes('),
  script.indexOf('function renderMarkerGuide('))+';return markerNotes')()
 const notes=markerNotes({attackMin:321,orderMin:123,moveMax:-1})
-const noteKeys=[...marks.map(c=>c.id),...Array.from({length:4},(_,i)=>['band'+i,'flow'+i]).flat()]
+const noteKeys=[...marks.map(c=>c.id),...Array.from({length:4},(_,i)=>['band'+i]).flat()]
 assert.deepEqual(Object.keys(notes).sort(),noteKeys.sort())
 for(const entry of Object.values(notes)){
  assert.equal(entry.length,3)
@@ -631,16 +590,14 @@ const explain=new Function('fmt','signed','clock','flowSigns','attackDelta','ban
  [['positive','red']],[['▲','net','purple'],null,['○','call','blue']],{C2:['✕','orange'],Exit:['▼','red']})
 const limits={attackMin:123,orderMin:50,moveMax:-1,studyOnly:true}
 const hoverBars=[{orders:[0,0,90]},{
- attack:[110,250],orders:[0,0,30],o:100,c:102,direction:[2010,4,2014],money:[20,50,-4,-10]
+ attack:[110,250],orders:[0,0,30],o:100,c:102,direction:[2010,4,2014],
 }]
-const readout=explain(hoverBars,1,['AN','PN','BN'],[0,2],0,[],limits)
-assert.equal(readout.length,6)
+const readout=explain(hoverBars,1,['AN','PN','BN'],[],0,[],limits)
+assert.equal(readout.length,4)
 assert.match(readout[0].description,/140 ≥ 123/)
 assert.match(readout[1].description,/-2 點 ≤ -1/)
 assert.match(readout[2].description,/60 ≥ 50/)
 assert.match(readout[3].description,/2014/)
-assert.match(readout[4].description,/-30.*6.*30 分鐘/)
-assert.match(readout[5].description,/20.*-4/)
 assert.deepEqual(explain(hoverBars,1,[],[],-1,[],limits),[])
 const warn=goldTrade(c2Bars,c2Bars.flatMap(b=>[0,1,2].map(i=>({...b,stamp:b.stamp+i*60000})))).at(-1)
 assert.match(explain(c2Bars,7,['C2'],[],-1,[warn],limits)[0].description,/300 → 180.*40.0%.*95 → 94 → 93/)

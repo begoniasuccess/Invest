@@ -14,10 +14,9 @@ const refs=Object.fromEntries(keys.map(k=>[k,new Map()]));
 const samples=Array.from({length:10},(_,i)=>{
   const time=start+i*60000;
   const values=[[100,101,99,100],[i],[12,34,-22],[10,11],[1,2,3],
-    ["-2.509M","1.059K",5,6],[88]];
+    ["-2.509M"]];
   const nums=values.flat();
   nums[13]=-2509000;
-  nums[14]=1059;
   for(const [j,key] of keys.entries()){
     const raw={time};
     for(const col of fields[j])raw[col]=nums.shift();
@@ -27,19 +26,19 @@ const samples=Array.from({length:10},(_,i)=>{
 });
 for(const count of [3,5,10]){
   const report=check(samples.slice(0,count),refs,count);
-  assert.equal(report.matched,count*18);
+  assert.equal(report.matched,count*14);
   assert.equal(report.payload.TX1.length,count);
-  assert.equal(report.payload.opmf_acc[0].open,-2509000);
+  assert.equal(report.payload.opof[0].low,-2509000);
 }
 assert.throws(()=>check(samples,refs,10,start+590000),/時間/);
 assert.throws(()=>check([samples[0],samples[0],samples[2]],refs,3),/時間/);
 assert.throws(()=>check([samples[0],samples[2],samples[3]],refs,3),/時間/);
-const raw=refs.opmf_acc.get(start);
-raw.open=-2509086;
+const raw=refs.opof.get(start);
+raw.low=-2509086;
 assert.equal(check(samples,refs,10).payload,null);
-raw.open=null;
+raw.low=null;
 assert.equal(check(samples,refs,10).payload,null);
-raw.open=-2509000;
+raw.low=-2509000;
 refs.opof.delete(start);
 assert.equal(check(samples,refs,10).payload,null);
 samples[0].values[0].pop();

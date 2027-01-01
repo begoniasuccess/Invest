@@ -4,7 +4,7 @@ const historyDB = typeof indexedDB === "undefined" ? null : new Promise(resolve=
   open.onupgradeneeded = ()=>open.result.createObjectStore("chunks",{autoIncrement:true})
     .createIndex("session","session");
   open.onerror = ()=>{ resolve(null); };
-  open.onsuccess = ()=>resolve(open.result);
+  open.onsuccess = ()=>removeRetired(open.result,'chunks').then(()=>resolve(open.result),()=>resolve(null));
 });
 
 async function recover(){
@@ -21,7 +21,7 @@ async function recover(){
       read.onerror = reject;
       read.onsuccess = ()=>{
         const groups = Object.fromEntries([...series].map(k=>[k,[]]));
-        for(const entry of read.result)groups[entry.key].push(...entry.rows);
+        for(const entry of read.result)groups[entry.key]?.push(...entry.rows);
         resolve(groups);
       };
     };

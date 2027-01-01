@@ -297,8 +297,6 @@ def minor_change(series, old, new):
     if any(old[k]*new[k] <= 0 for k in delta):
         return False
     n = delta.get("open", 0)
-    if series == "opmf_acc":
-        return abs(n) == 1 and delta == dict(open=n, volume=n)
     if series in ("bs_indicator", "bs_indicator_acc"):
         if any((old[k] > limit) != (new[k] > limit) or (old[k] < limit) != (new[k] < limit)
                for k in delta for limit in (-4000, -2000, 2000, 4000)):
@@ -320,7 +318,7 @@ def grade_conflicts(q, days):
             grades[str(day)]["count"] += count
     for seq, stamp, series, reason, a, b in q.execute(
             "SELECT rowid,stamp,series,reason,existing,incoming FROM quarantine "
-            "WHERE series IN ('bs_indicator','bs_indicator_acc','opmf_acc')"):
+            "WHERE series IN ('bs_indicator','bs_indicator_acc')"):
         day = conflict_day(stamp, following)
         if day not in previous or seq > cursor or reason != "數值衝突":
             continue
@@ -425,7 +423,7 @@ def inventory(q, target, covered, full=False):
         hashes = sorted(h for h,a,b in files if a<=hi and b>=lo)
         if not hashes:
             continue
-        sig = tx.digest(json.dumps([3,windows,hashes]).encode())
+        sig = tx.digest(json.dumps([4,tx.ACTIVE,windows,hashes]).encode())
         if old.get(key,{}).get("sig")==sig:
             items[key] = old[key]
             continue

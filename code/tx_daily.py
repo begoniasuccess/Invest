@@ -12,7 +12,7 @@ from tx_quality import TAIPEI
 
 DAY = 86400000
 LIMIT = 32*1024*1024
-OPTIONAL = ("opmf_acc","opof","iv")
+OPTIONAL = ("opof","iv")
 FIELDS = {"TX1":tx.KEYS}
 for key, (_,_,cols) in tx.FIELDS.items():
     k = "iv" if key=="atm" else key
@@ -22,10 +22,12 @@ for key, (_,_,cols) in tx.FIELDS.items():
 def decode(doc, cutoff):
     if (not isinstance(doc,dict) or set(doc)!={"period","symbol","bars"} or
             doc["period"]!="1d" or doc["symbol"]!="TX-1" or
-            not isinstance(doc["bars"],dict) or set(doc["bars"])-set(tx.NAMES)):
+            not isinstance(doc["bars"],dict) or set(doc["bars"])-set(tx.NAMES)-{"opmf_acc"}):
         raise ValueError("日線格式不符")
     rows = {}
     for key, group in doc["bars"].items():
+        if key == "opmf_acc":
+            continue
         if not isinstance(group,list) or len(group)>24000:
             raise ValueError("日線來源格式不符")
         for row in group:

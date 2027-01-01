@@ -26,8 +26,10 @@ def digest(data):
 
 
 def clean(payload, end, *, conflicts=None):
+    if isinstance(payload, dict) and "opmf_acc" in payload:
+        payload = {k:v for k,v in payload.items() if k != "opmf_acc"}
     if not isinstance(payload, dict) or set(payload) not in (set(NAMES), set(ACTIVE)):
-        raise ValueError("請使用 Invest TX 匯出的六組資料")
+        raise ValueError("請使用 Invest TX 匯出的五組資料")
     result = {}
     for name, rows in payload.items():
         if not isinstance(rows, list) or len(rows) > 30000:
@@ -230,7 +232,7 @@ def write_day(conn, day, previous, windows, sources, rows, audit, *, repair=Fals
                     continue
                 cp.write_row(("1m", day, t, "night" if t in night else "day",
                               *(sources[t, "TX1"][k] for k in KEYS)))
-        with cur.copy("COPY tx.indicators(period,stamp,direction,attack,orders,money,flow) FROM STDIN") as cp:
+        with cur.copy("COPY tx.indicators(period,stamp,direction,attack,orders,flow) FROM STDIN") as cp:
             for t in stamps:
                 if t in existing_rows:
                     continue
@@ -272,7 +274,7 @@ def commit_cached(conn, day, previous, windows, sources, rows, audit, ahead):
 
 
 def verify_day(conn, day, windows, sources, rows):
-    """Compare all columns and six raw series, also usable after a restart."""
+    """Compare all columns and five raw series, also usable after a restart."""
     night = expected_minutes(windows[:1])
     with conn.cursor(row_factory=psycopg.rows.tuple_row) as cur:
         cur.execute("""SELECT b.stamp, b.session, b.o,b.h,b.l,b.c,b.volume,to_jsonb(i)

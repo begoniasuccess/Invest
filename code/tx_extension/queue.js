@@ -32,7 +32,7 @@ const queueDB=new Promise((resolve,reject)=>{
     open.result.createObjectStore("log",{autoIncrement:true});
   };
   open.onerror=()=>reject(Error("本機佇列無法開啟"));
-  open.onsuccess=()=>resolve(open.result);
+  open.onsuccess=()=>removeRetired(open.result,'jobs').then(()=>resolve(open.result),reject);
 });
 async function transaction(name,mode,work){
   const db=await queueDB;

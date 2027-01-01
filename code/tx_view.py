@@ -309,7 +309,7 @@ def minute(day: date, core: bool = False):
                     row[name] = [raw[key][k] for k in fields.split()]
             return rows
         rows = c.execute("""
-            SELECT stamp, session, o,h,l,c,volume,direction,attack,orders,money,flow
+            SELECT stamp, session, o,h,l,c,volume,direction,attack,orders,flow
             FROM tx.bars LEFT JOIN tx.indicators USING(period,stamp)
             WHERE period='1m' AND trade_date=%s ORDER BY stamp
         """, (day,)).fetchall()

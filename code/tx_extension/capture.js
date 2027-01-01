@@ -1,5 +1,22 @@
 "use strict";
-const series = new Set(["TX1","bs_indicator_acc","bs_indicator","trade_info","opmf_acc","opof","iv"]);
+const series = new Set(["TX1","bs_indicator_acc","bs_indicator","trade_info","opof","iv"]);
+// Sweep only retired records from older installations, before any export.
+function removeRetired(db,name){
+  const flag="tx-retired-money-v1:"+name;
+  if(localStorage.getItem(flag))return Promise.resolve();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(name,"readwrite");
+    tx.oncomplete=()=>{localStorage.setItem(flag,"1");resolve()};
+    tx.onabort=()=>reject(tx.error);
+    const request=tx.objectStore(name).openCursor();
+    request.onsuccess=()=>{
+      const row=request.result;
+      if(!row)return;
+      if(["opmf_acc","1d/opmf_acc"].includes(row.value.key))row.delete();
+      row.continue();
+    };
+  });
+}
 function source(url,daily=false) {
   const u = new URL(url);
   const p = u.searchParams;
@@ -14,8 +31,8 @@ function source(url,daily=false) {
 const localTime=t=>new Date(t+28800000).toISOString().slice(0,16).replace("T"," ");
 const columns=["open","high","low","close","volume"];
 const required=[columns,["low","high","open"],["close","volume"],["open","low","high"],
-                ["open","high","low","close"],["low"]];
-const labels=["主圖","主散方向","攻擊力道","掛單能量","選擇權金流","訂單流"];
+                ["low"]];
+const labels=["主圖","主散方向","攻擊力道","掛單能量","訂單流"];
 // Keep legacy queued versions exportable, but never request IV for new batches.
 const keys=[...series].filter(k=>k!=="iv");
 let coreOnly=typeof localStorage==="undefined" || localStorage.getItem("tx-scope")!=="all";
@@ -82,7 +99,7 @@ function gaps(now=Date.now()){
       if((mask&full)===full)continue;
       const missing=labels.slice(0,activeKeys().length).filter((_,j)=>!(mask&(1<<j)));
       result.push(localTime(start+a*60000)+" ～ "+localTime(start+(i-1)*60000).slice(11)+
-        " 缺 "+(!mask?"全部":mask===1?(coreOnly?"三組附圖":"五組附圖"):missing.join("、"))+" ("+(i-a)+")");
+        " 缺 "+(!mask?"全部":mask===1?(coreOnly?"三組附圖":"四組附圖"):missing.join("、"))+" ("+(i-a)+")");
     }
   }
   return result;

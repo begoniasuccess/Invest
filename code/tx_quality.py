@@ -10,7 +10,6 @@ FIELDS = {
     "bs_indicator_acc": ("主散方向", "direction", "low high open"),
     "bs_indicator": ("攻擊力道", "attack", "close volume"),
     "trade_info": ("掛單能量", "orders", "open low high"),
-    "opmf_acc": ("選擇權金流", "money", "open high low close"),
     "opof": ("選擇權訂單流", "flow", "low"),
     "iv": ("隱含波動率", "iv", "volume"),
     "atm": ("價平時間價值", "atm", "open"),

@@ -3,7 +3,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from tx_offline import NAMES, expected_minutes, prepare, sessions
+from tx_offline import clean, NAMES, expected_minutes, prepare, sessions
 
 
 class OfflineTest(unittest.TestCase):
@@ -21,12 +21,19 @@ class OfflineTest(unittest.TestCase):
     def check(self, payload=None):
         return prepare(self.windows, payload, self.root)[0]
 
-    def test_six_sources_ignore_archived_iv(self):
+    def test_legacy_money_ignored_but_order_flow_preserved(self):
+        data = self.sample(self.stamps[:1])
+        data["opmf_acc"] = [{"time": self.stamps[0], "low": 77}]
+        result = clean(data, self.stamps[0])
+        self.assertNotIn("opmf_acc", result)
+        self.assertEqual(result["opof"], data["opof"])
+
+    def test_five_sources_ignore_archived_iv(self):
         data = self.sample(self.stamps)
         data.pop("iv")
         report = self.check(data)
         self.assertTrue(report["ready"])
-        self.assertEqual(len(report["gaps"]), 6)
+        self.assertEqual(len(report["gaps"]), 5)
         data["iv"] = [dict(time=self.stamps[0], volume=None)]
         self.assertEqual(self.check(data), report)
         data["iv"][0]["volume"] = 7

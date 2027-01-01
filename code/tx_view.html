@@ -207,7 +207,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <main>
 <aside>
 <div>
-<section><h2>六組回補進度</h2><span class="tag">1 分 K 優先</span></section>
+<section><h2>五組回補進度</h2><span class="tag">1 分 K 優先</span></section>
 <div id="stats"></div><p><small>依交易日由新往舊。天數僅計已登錄的交易日，不推估未查證的完成率。</small></p>
 <div id="daily"></div>
 </div>
@@ -226,7 +226,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <details><summary>近期樣本外交易（最多 30 筆）</summary><div id="expTrades" style="overflow:auto"></div></details>
 </article>
 <article>
-<details id="dailyPanel"><summary style="cursor:pointer;color:#126b64;font-weight:650">日 K · 主圖與前三組必收，其餘三組選收</summary>
+<details id="dailyPanel"><summary style="cursor:pointer;color:#126b64;font-weight:650">日 K · 主圖與前三組必收，其餘兩組選收</summary>
 <section style="margin-top:12px"><div class="flex"><select aria-label="日 K 年度" id="dailyYear"></select>
 <select aria-label="日 K 狀態" id="dailyFilter"><option value="">全部交易日</option><option value="ok">檢查通過</option><option value="review">待核對</option><option value="partial">缺核心來源</option><option value="absent">未收</option></select><button id="reloadDaily">更新日 K</button></div>
 <b id="dailyCount" role="status"></b><div id="dailyCoverage"></div>
@@ -237,7 +237,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 </details>
 </article>
 <article>
-<section class="flex"><h2>下載進度日曆</h2><select id="coverageScope" aria-label="驗收範圍"><option value="core">第一階段 · 主圖＋三個附圖</option><option value="all" selected>正式驗收 · 六組</option></select><select id="downloadMonth" aria-label="選取月份"></select></section>
+<section class="flex"><h2>下載進度日曆</h2><select id="coverageScope" aria-label="驗收範圍"><option value="core">第一階段 · 主圖＋三個附圖</option><option value="all" selected>正式驗收 · 五組</option></select><select id="downloadMonth" aria-label="選取月份"></select></section>
 <p id="downloadStats"></p>
 <div id="downloadGrid"></div>
 <section class="flex"><label for="gapList">待補清單</label><select id="gapList"></select></section>
@@ -273,7 +273,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
 <details id="guideSteps"><summary>如何手動下載及入庫</summary>
 <ol style="padding-left:22px;line-height:1.8">
 <li>平常只要滑動圖表。想追蹤特定日期時，可按「開始追蹤」。</li>
-<li>Chrome 開啟期天經典看盤，先開 F12 → Invest TX，再選 TX-1 全日 1 分 K。緩慢向左平移到提示時段，每次等六組讀取完成。避免日期跳轉。</li>
+<li>Chrome 開啟期天經典看盤，先開 F12 → Invest TX，再選 TX-1 全日 1 分 K。緩慢向左平移到提示時段，每次等五組讀取完成。避免日期跳轉。</li>
 <li>Invest TX 自動分批存至 Windows「下載」。待送、讀取中都歸零且下載完成再關 F12。遇限流或異常先停止平移，查看面板紀錄。</li>
 <li>擴充功能下載完成後自動匯入。手動放檔請按「立即掃描並入庫」。此頁每分鐘更新。只看到「已存快取」仍需核對追蹤結果。原始 Null 不用補。</li>
 </ol></details>
@@ -338,7 +338,6 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label>攻擊差絕對值 ≥ <input id="ruleAttack" type="number" min="0" required></label>
    <label>掛單變化絕對值 ≥ <input id="ruleOrder" type="number" min="0" required></label>
    <label>順向漲跌 ≤ <input id="ruleMove" type="number" required> 點</label>
-   <label><input id="ruleStudy" type="checkbox">金流套用 30 分鐘篩選</label>
   </div>
   <small>門檻只影響攻擊與掛單標記。修改條件後，會加入符合日期並移除不再符合的自動收藏。手動收藏一律保留，手動移除的日期不會加回。</small>
   <div class="flex"><button type="submit">儲存並啟用</button><button type="button" id="ruleCancel">取消</button><span id="ruleError" role="alert"></span></div>
@@ -350,7 +349,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
  <button id="copyMarks">沿用已勾選標記</button><button id="clearMarks">清空勾選</button></div>
  <div id="dateChoices"></div>
  <div class="flex"><button id="findDays">查找日期</button>
- <small>按全日 3 分 K 和目前的條件門檻查找。不同標記可在同日不同時間出現。第一階段資料不含金流。</small></div>
+ <small>按全日 3 分 K 和目前的條件門檻查找。不同標記可在同日不同時間出現。</small></div>
 </div>
 <div class="toolbar periodRow">
  <span class="caption">週期</span>
@@ -412,7 +411,7 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label><input type="checkbox" id="setupP"><b style="color:#7624bd">△</b> 多方攻擊、價格未跟上</label>
    <label><input type="checkbox" id="setupPN"><b style="color:#125ae2">▽</b> 空方攻擊、價格未跟上</label>
   </div>
-  <details><summary>3 分 K 標記說明</summary><small>金星獨立判定，不受其他門檻影響。日盤 09:00 至 12:42 起算的 3 分 K，多方減空方 ≥ 220 且收低於開，前一棒收盤高於前五棒的第一棒開盤，本棒收盤位於 08:45 至本棒高低區間的 75% 以上。保留後續 60 分鐘供研究。<br>圓點看三分鐘的多方攻擊合計減空方攻擊合計。菱形看棒末市場掛單與日盤前一根連續 3 分 K 的差。紅色為正、綠色為負，達到各自門檻才標記。門檻設 0 可看全部非零變化，缺值略過。兩者獨立判定，不限主散方向、大戶方向或價格漲跌。空心三角形沿用攻擊差門檻，可單獨開啟。多方看收盤減開盤，空方看開盤減收盤。設 5 點包含平盤與反向，設 −1 點只看多方收黑或空方收紅。實心三角形代表金流背離。</small></details>
+  <details><summary>3 分 K 標記說明</summary><small>金星獨立判定，不受其他門檻影響。日盤 09:00 至 12:42 起算的 3 分 K，多方減空方 ≥ 220 且收低於開，前一棒收盤高於前五棒的第一棒開盤，本棒收盤位於 08:45 至本棒高低區間的 75% 以上。保留後續 60 分鐘供研究。<br>圓點看三分鐘的多方攻擊合計減空方攻擊合計。菱形看棒末市場掛單與日盤前一根連續 3 分 K 的差。紅色為正、綠色為負，達到各自門檻才標記。門檻設 0 可看全部非零變化，缺值略過。兩者獨立判定，不限主散方向、大戶方向或價格漲跌。空心三角形沿用攻擊差門檻，可單獨開啟。多方看收盤減開盤，空方看開盤減收盤。設 5 點包含平盤與反向，設 −1 點只看多方收黑或空方收紅。</small></details>
   </details>
   <details class="markGroup"><summary>金星訊號與模擬交易<small></small></summary>
   <div class="flex">
@@ -431,13 +430,6 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label><input type="checkbox" id="simExit" checked><b style="color:#be123c">▼</b> 出場</label>
   </div>
   <details><summary>模擬交易與 C2 警訊判定</summary><small>日盤首顆金星後下一分鐘開盤模擬做多，成本 8 點。自金星起創新高，與前次最高價所在棒相比，多空攻擊差從正值縮小至少 40%，且市場掛單連續兩次下降。只標持倉期間首次符合的已收盤 3 分 K。橘叉確認後，下一分鐘起將停損提高至至少保留 100 點淨利，跳空按開盤價模擬。浮盈 200 只代表開始觀察 C2。金星或其他標記關閉仍會計算。<br>初始停損取前 14 根日盤 ATR × 2.5，最多 200 點。淨浮盈達 500 點後保留最高淨浮盈 70%。滿 60 分鐘淨浮盈不足 30 點即出場，最長 90 分鐘，日盤結束前平倉。標記開關只影響顯示。點選時間可定位到對應 K 棒。這是歷史模擬，未連接下單。</small></details>
-  </details>
-  <details class="markGroup"><summary>選擇權金流背離<small></small></summary>
-  <div class="flex" id="divergences"><b>選擇權金流背離 · 日夜盤 3 分 K</b><small id="divStatus"></small></div>
-  <details><summary>背離符號與篩選</summary>
-   <div class="flex"><label><input type="checkbox" id="studyOnly">只看間隔至少 30 分鐘且距收盤至少 30 分鐘的事件</label></div>
-   <small>每根 3 分 K 取棒末金流。▲ 表示全市場的「買權減賣權」為負、主力為正，▼ 則相反。藍色 ○ 表示買權總和與買權主力一正一負，棕色 ○ 表示賣權總和與賣權主力一正一負。日夜盤分開比較，只標記背離開始或方向對調的那根，零值不算背離。30 分鐘篩選分別套用於綜合、買權和賣權。</small>
-  </details>
   </details>
   </div>
  </div>
@@ -476,14 +468,13 @@ const $=id=>document.getElementById(id), fmt=n=>n==null?'—':n.toLocaleString('
 const clock=t=>new Date(new Date(t).getTime()+28800000).toISOString().slice(0,16).replace('T',' ')
 const node=(tag,s,cls='')=>{let n=document.createElement(tag);n.textContent=s;n.className=cls;return n}
 function stat(id,k,v){let row=node('div','','stat');row.append(node('span',k),node('b',v));$(id).append(row)}
-const allGroups=[['主散方向','direction',3],['攻擊力道','attack',2],['掛單能量','orders',3],['選擇權金流','money',4],['選擇權訂單流','flow',1]]
+const allGroups=[['主散方向','direction',3],['攻擊力道','attack',2],['掛單能量','orders',3],['選擇權訂單流','flow',1]]
 let groups=allGroups
 // Keep each style in the same field order as tx_quality.
 const plots={
  direction:[['bar','#15955b'],['bar','#287dea'],['line','#ed363e']],
  attack:[['bar','#e24a44'],['bar','#189654']],
  orders:[['bar','#287dea'],['bar','#15955b'],['line','#ed363e']],
- money:[['bar','#d83874'],['bar','#009eac'],['line','#ed363e'],['line','#167644']],
  flow:[['bar','#e88a16','#3186eb']],
 }
 const guide={
@@ -501,11 +492,6 @@ const guide={
   labels:['大戶掛單','散戶成交','市場掛單'],
   source:'期天 TX-1「掛單能量」樣式。灰色 0 是基準線。',
   note:'藍柱是大戶掛單，綠柱是散戶已成交的量，紅線是市場掛單。日盤 3 分 K 的菱形只看市場掛單比前一棒增加或減少。'
- },
- money:{
-  labels:['Call-總和','Put-總和','Call-主力','Put-主力'],
-  source:'期天 TX-1「選擇權金流」樣式與期天大勝〈選擇權籌碼〉教學。原圖四欄皆為柱狀，灰色 0 是基準線。',
-  note:'Call 是買權，Put 是賣權。粉紅柱與青綠柱分別顯示兩者的全市場買進金額減賣出金額。為方便比對背離，本頁用紅線顯示買權主力、深綠線顯示賣權主力。期天教學未列出主力的固定金額門檻。'
  },
  flow:{
   labels:['OPOF'],
@@ -655,7 +641,7 @@ function downloadCalendar(w){
    b.onclick=()=>render(key);grid.append(b)
   }
   const r=items[d],saved=stored.get(d)
-  info.replaceChildren(node('b',d+' · '+labels[state(d)]+(d===target?' · 六組續傳位置':'')))
+  info.replaceChildren(node('b',d+' · '+labels[state(d)]+(d===target?' · 五組續傳位置':'')))
   const grade=w.inventory?.grades?.[d]
   if(grade?.level==='minor')info.append(node('div',fmt(grade.count)+' 列微差 · 採用原值，後續版本已封存'))
   else if(conflicts[d])info.append(node('div',(saved?'已入庫，':'')+fmt(conflicts[d])+' 列已隔離 · 原值保留，回測前請核對','warn'))
@@ -686,8 +672,8 @@ function downloadCalendar(w){
    open.onclick=()=>openChart(d)
    info.append(open)
   }else if(r?.gaps){
-   if(!core)info.append(node('div','六組齊全 · 夜盤 '+r.night+'/840 · 日盤 '+r.day+'/300'))
-   const names={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opmf_acc:'選擇權金流',opof:'訂單流'}
+   if(!core)info.append(node('div','五組齊全 · 夜盤 '+r.night+'/840 · 日盤 '+r.day+'/300'))
+   const names={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opof:'訂單流'}
    const groups=new Map()
    for(const [key,g] of Object.entries(r.gaps))if(g.count&&(!core||coreKeys.includes(key))){
     const text='缺 '+g.count+' 分鐘 · '+g.ranges.map(([a,b])=>clock(a)+' ～ '+clock(b)).join('、')
@@ -731,9 +717,9 @@ function showWorker(w){
  $('conflicts').hidden=!batch.isolated_total
  if(batch.files){
   box.append(node('small',when(batch.session)+' ～ '+when(batch.latest)+' · 間隔 30 分鐘另計 · '+batch.files+' 份'),
-   node('p','補齊 '+fmt(batch.filled)+' 分鐘 · 全新齊備 '+fmt(batch.fresh)+' 分鐘 · 六組入庫讀回 '+batch.verified+' 天'),
+   node('p','補齊 '+fmt(batch.filled)+' 分鐘 · 全新齊備 '+fmt(batch.fresh)+' 分鐘 · 五組入庫讀回 '+batch.verified+' 天'),
    node('div','新增 '+fmt(batch.added)+' 來源列 · 略過重複 '+fmt(batch.duplicates)+' 列 · 隔離 '+fmt(batch.conflicts)+' 列'),
-   node('small','補齊指從部分來源湊齊六組。全新齊備含原本整分鐘缺漏及未收盤日。入庫讀回只確認與快取一致，隔離日期仍須核對。'))
+   node('small','補齊指從部分來源湊齊五組。全新齊備含原本整分鐘缺漏及未收盤日。入庫讀回只確認與快取一致，隔離日期仍須核對。'))
   box.append(node('div','本機封存已讀回 '+fmt(w.archive_progress?.rows||0)+' / '+fmt(batch.isolated_total)+
    ' 列 · '+fmt(w.archive_progress?.files||0)+' 份 JSON'+(w.archive_error?' · 封存失敗，保留隔離紀錄待重試':''),w.archive_error?'warn':''))
   $('conflictCount').textContent='累計隔離 '+fmt(batch.isolated_total)+' 列 · 最近 12 筆'
@@ -754,19 +740,19 @@ function showWorker(w){
  $('monthSummary').textContent=month?.expected?month.name+' 已驗證 '+month.days.filter(d=>covered.has(d)).length+
    ' / '+month.expected+' 個交易日（依本機日曆）':''
  const stale=w.target!==target
- $('workerStatus').textContent=stale?'等待同步':w.status==='blocked'&&w.reason?.startsWith('續傳日有隔離列')?'六組待核對 · 四組可續收':label(w.status)
+ $('workerStatus').textContent=stale?'等待同步':w.status==='blocked'&&w.reason?.startsWith('續傳日有隔離列')?'五組待核對 · 四組可續收':label(w.status)
  const summary=$('workerSummary'),log=$('workerLog')
  summary.replaceChildren();log.replaceChildren()
  const live=w.unclosed
  summary.append(node('small','日曆已收盤至 '+(w.closed_through||'待同步')+'　歷史續傳 '+target+
-   (live?'　'+live.date+' 未收盤 · '+(live.review?'待核對':'六組已快取 '+live.minutes+' 分鐘'):'')),node('br',''))
+   (live?'　'+live.date+' 未收盤 · '+(live.review?'待核對':'五組已快取 '+live.minutes+' 分鐘'):'')),node('br',''))
  summary.append(node('small','最近提交 '+when(w.last_ok)+'　接收匯出檔 '+when(w.received)+'　工作檢查 '+when(w.heartbeat)))
  const p=stale?null:w.preview
  $('guide').disabled=!tracked&&(!target||!p||w.status!=='need_capture')
  $('guideStatus').textContent=(tracked?'追蹤中 · ':'')+manualStatus(tracked||target,target,p,covered,w.status)
  const messages=[]
  if(p){
-  messages.push(target+'　六來源齊全 '+(p.day+p.night)+' / 1,140 分鐘')
+  messages.push(target+'　五來源齊全 '+(p.day+p.night)+' / 1,140 分鐘')
   for(const [k,g] of Object.entries(p.gaps)){
    const times=g.ranges.slice(0,3).map(([a,b])=>clock(a)+'～'+clock(b)).join('、')
    log.append(node('div',k+'　'+(1140-g.count)+' / 1,140　'+times))
@@ -812,7 +798,7 @@ async function offline(commit){
   const r=await response.json()
   if(!response.ok)throw Error(r.detail||'請確認本機服務')
   const state=r.committed?'已入庫':r.ready?'可入庫':'未齊全，保留進度'
-  $('result').textContent=[day,state,'六來源齊全　夜盤 '+r.night+'/840　日盤 '+r.day+'/300',
+  $('result').textContent=[day,state,'五來源齊全　夜盤 '+r.night+'/840　日盤 '+r.day+'/300',
    ...Object.entries(kinds).map(([k,label])=>label+' '+r.audit[k].minutes+' 分鐘')].join('　')
   if(r.committed){$('batch').value='';await refresh()}
   else if(day===target){preview=r;$('commit').disabled=!r.ready}
@@ -822,7 +808,7 @@ async function offline(commit){
 $('preview').onclick=()=>offline(false)
 $('commit').onclick=()=>offline(true)
 let dailyData=[],dailySeq=0
-const sourceNames={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opmf_acc:'選擇權金流',opof:'訂單流'}
+const sourceNames={TX1:'主圖',bs_indicator_acc:'主散方向',bs_indicator:'攻擊力道',trade_info:'掛單能量',opof:'訂單流'}
 function dailyRender(){
  const table=$('dailyTable'),filter=$('dailyFilter').value
  table.replaceChildren()
@@ -833,7 +819,7 @@ function dailyRender(){
  const days=dailyData.filter(r=>r.scheduled)
  const rate=n=>days.length?((100*n/days.length).toFixed(1)+'% ('+n+'/'+days.length+')'):'—'
  $('dailyCoverage').textContent=['核心完整率 '+rate(days.filter(r=>r.state==='ok').length),
-  ...['opmf_acc','opof'].map(k=>sourceNames[k]+'覆蓋 '+rate(days.filter(r=>r.covered.includes(k)).length))].join(' · ')
+  ...['opof'].map(k=>sourceNames[k]+'覆蓋 '+rate(days.filter(r=>r.covered.includes(k)).length))].join(' · ')
  for(const r of dailyData){
   if(filter&&filter!==r.state)continue
   const tr=table.insertRow()
@@ -902,7 +888,7 @@ async function refresh(){
  $('calendarSync').textContent=cal?'交易日曆檢查 '+clock(cal[0])+
    (cal[2]?' · '+cal[2]:'')+(cal[1].length?' · 待核對 '+cal[1].join('、'):'')+
    (cal[3]?.length?' · 最近排除休市日 '+cal[3].join('、'):''):'交易日曆尚無同步紀錄或暫時無法讀取'
- $('target').textContent='六組待補 '+target
+ $('target').textContent='五組待補 '+target
  qualitySummary()
  $('stats').replaceChildren(node('b',fmt(dates.length),'big'),node('span','個交易日'))
  stat('stats','已入庫分鐘',fmt(m.rows_n));stat('stats','最新',m.newest||'—');stat('stats','最早',m.oldest||'—')
@@ -1243,14 +1229,13 @@ const ruleSessions={day:['08:45','13:45'],night:['15:00','05:00'],all:['15:00','
 let ruleInputs=[],ruleTarget=null
 function showCriteria(rule){
  for(const c of ruleInputs)c.checked=rule.ids.includes(c.value)
- $('ruleStudy').checked=rule.study
  $('ruleAttack').value=rule.limits.attackMin
  $('ruleOrder').value=rule.limits.orderMin
  $('ruleMove').value=rule.limits.moveMax
 }
 function chartCriteria(){
  const {ids,thresholds}=readMarkers()
- return {ids,limits:thresholds,study:ids.includes('studyOnly')}
+ return {ids,limits:thresholds,study:false}
 }
 function openRule(folder){
  const name=folder?.name||$('favName').value.trim()
@@ -1293,7 +1278,7 @@ function initRuleForm(){
    const criteria={ids:ruleInputs.filter(c=>c.checked).map(c=>c.value),mode:$('ruleMode').value,
      session:$('ruleSession').value,start:$('ruleStart').value,end:$('ruleEnd').value,
      limits:{attackMin:$('ruleAttack').valueAsNumber,orderMin:$('ruleOrder').valueAsNumber,
-       moveMax:$('ruleMove').valueAsNumber},study:$('ruleStudy').checked}
+       moveMax:$('ruleMove').valueAsNumber},study:false}
    if(!criteria.ids.length){error.textContent='請至少勾選一個標記。';return}
    const [from,to]=ruleSessions[criteria.session]
    const order=t=>t<from?'1'+t:'0'+t
@@ -1608,43 +1593,6 @@ function setup(r,prev,attackMin,orderMin,moveMax=5){
     Math.sign(attack)*(r.c-r.o)<=moveMax)signals.push(attack>0?'P':'PN')
  return signals
 }
-const divTypes=[
- ['▲','市場負、主力正','#883ac4'],['▼','市場正、主力負','#df6500'],
- ['○','買權背離','#125ae2'],['○','賣權背離','#85441e']
-]
-function opposite(a,b){
- if(!Number.isFinite(a)||!Number.isFinite(b))return null
- return a*b<0?Math.sign(b):0
-}
-function flowSigns(money){
- const [call,put,mainCall,mainPut]=money||[]
- const net=[call,put,mainCall,mainPut].every(Number.isFinite)
-   ?opposite(call-put,mainCall-mainPut):null
- return [net,opposite(call,mainCall),opposite(put,mainPut)]
-}
-// Detect before viewport slicing so zooming cannot create a new onset.
-function markDivergences(bars){
- const barMs=3*60000,windowMs=30*60000
- let previous,last
- bars.forEach((r,i)=>{
-   const prev=bars[i-1],signs=flowSigns(r.money)
-   r.divs=[];r.studyDivs=[]
-   if(!prev||prev.session!==r.session)last=[-Infinity,-Infinity,-Infinity]
-   else if(r.stamp-prev.stamp===barMs){
-     signs.forEach((sign,k)=>{
-       if(!sign||previous[k]===null||sign===previous[k])return
-       const type=k===0?(sign>0?0:1):k+1
-       r.divs.push(type)
-       const end=bars[i+windowMs/barMs]
-       if(r.stamp-last[k]>=windowMs&&end?.session===r.session&&end.stamp-r.stamp===windowMs){
-         r.studyDivs.push(type)
-         last[k]=r.stamp
-       }
-     })
-   }
-   previous=signs
- })
-}
 function showTool(id){
  for(const button of $('toolTabs').querySelectorAll('button')){
    const key=button.getAttribute('aria-controls')
@@ -1657,7 +1605,6 @@ const markerPresets={
  protect:['獲利保護','追蹤浮盈達 200 點、C2 警訊、P4 啟動與出場。',['simWatch','setupC2','simProtect','simExit']],
  replay:['完整回放','從金星進場到延長持有、保護與出場，顯示 V3.3 全部事件。',['setupG','setupC2','simEntry','simWatch','simProtect','simExtend','simExit']],
  attack:['攻擊比較','比較攻擊差 ≥ 220 且收黑的紫色三角，哪些也符合金星條件。',['setupP','setupG'],{attackMin:220,moveMax:-1}],
- flow:['金流背離','只看全市場與主力方向相反的兩種三角，套用 30 分鐘篩選。',['flow0','flow1','studyOnly']],
  none:['全部關閉','隱藏底色、訊號與模擬交易。',[]],
  mine:['我的設定','還原上次手動儲存的勾選與門檻。']
 }
@@ -1665,14 +1612,14 @@ let presetName='focus',personalMarks=null
 const layoutKey='tx-chart-layout-v1'
 const hiddenPanes=new Set(),heights=new Map()
 const panes=()=>[['主圖','price'],...groups]
-let moneySpace=0,attackSpace=0,tradeSpace=0
+let attackSpace=0,tradeSpace=0
 const tradeStyles={Entry:['▲','#0369a1'],Watch:['◆','#a16207'],Protect:['■','#7c3aed'],
  Extend:['●','#087e73'],Exit:['▼','#be123c'],C2:['✕','#ca4900']}
 const tradeKeys=Object.keys(tradeStyles).filter(k=>k!=='C2')
 const baseHeight=k=>heights.get(k)??(k==='price'?182:58)
-const paneHeight=k=>baseHeight(k)+(k==='money'?moneySpace:k==='attack'?attackSpace:k==='price'?tradeSpace:0)
+const paneHeight=k=>baseHeight(k)+(k==='attack'?attackSpace:k==='price'?tradeSpace:0)
 const clampHeight=(k,h)=>Math.max(k==='price'?110:58,Math.min(800,Math.round(h)))
-// Keep the original positional settings for background bands and divergences.
+// Keep the original positional settings for background bands.
 const markInputs=()=>[...$('controls').querySelectorAll('input[type=checkbox]')].filter(c=>!c.id.startsWith('sim')&&!['setupAN','setupBN','setupP','setupPN','setupG','setupC2'].includes(c.id))
 function saveLayout(){
  try{
@@ -1804,15 +1751,8 @@ $('bands').firstChild.onclick=()=>{
  const on=!bandChecks.every(c=>c.checked)
  bandChecks.forEach(c=>c.checked=on);manualMarkers();saveLayout();draw()
 }
-const divChecks=divTypes.map(([symbol,name,color])=>{
- const label=node('label',''),check=node('input',''),icon=node('b',symbol)
- check.type='checkbox';icon.style.color=color;icon.style.fontSize='16px'
- label.append(check,icon,name);$('divergences').insertBefore(label,$('divStatus'))
- return check
-})
 // Keep legacy checkbox positions intact. Presets use stable IDs instead.
 bandChecks.forEach((c,i)=>c.id='band'+i)
-divChecks.forEach((c,i)=>c.id='flow'+i)
 const markerChecks=[...$('markPanel').querySelectorAll('input[type=checkbox]')]
 const thresholds=[...$('markPanel').querySelectorAll('.threshold')]
 function readMarkers(){
@@ -1825,7 +1765,6 @@ function markerNotes({attackMin,orderMin,moveMax}){
  const orders=orderMin===0?'大於 0':'至少 '+orderMin
  const band='看這根 K 棒最後一分鐘的散戶與大戶方向總和。'
  const compare='可對照價格和攻擊差。底色不限制金星或其他標記，這個區間未單獨驗證勝率。'
- const flow='以 3 分 K 棒末金流比較，日夜盤分開。只標記背離開始或方向對調，零值不算。沒有單獨驗證此符號能預測漲跌。'
  return {
    band0:['淺紅底',band+'總和大於 2,000、未超過 4,000，追買量較多。','用來找正向區間，觀察價格是否跟著走高。'+compare],
    band1:['淺綠底',band+'總和低於 −2,000、尚未低於 −4,000，追賣量較多。','對照負向區間裡的下跌或反彈。'+compare],
@@ -1844,11 +1783,6 @@ function markerNotes({attackMin,orderMin,moveMax}){
    simProtect:['紫色方塊','首次淨浮盈達 500 點，下一分鐘起用最高淨浮盈的 70% 設保護線，只上移。例：最高淨浮盈 600 點，目標保留 420 點。','讓大漲時已累積的獲利少回吐。43 筆中只有 3 筆啟動，只有 2026/11/06 改變結果，淨利從 +717 提高到 +979 點。方塊表示啟動，尚未平倉。'],
    simExtend:['青綠色圓點','持有滿 60 分鐘，淨浮盈仍達 30 點，繼續持有至最長 90 分鐘。途中仍可能觸發停損。','早期 53 次獨立訊號、成本 4 點的比較中，固定 60 分鐘有 38 筆獲利，固定 90 分鐘有 33 筆，動態延長有 37 筆。20 和 30 點門檻總績效只差 1 點。'],
    simExit:['紅色實心下三角','模擬平倉。看上方時間軸的原因、成交價和淨點數。初始停損取前 14 根日盤 3 分 K 平均真實波幅（ATR）的 2.5 倍，上限 200 點。C2 或 P4 只會收緊保護線。','區分風險出場與時間到期。43 筆中，15 筆滿 60 分鐘出場、20 筆滿 90 分鐘、6 筆初始停損，C2 和 P4 各 1 筆。跳空可能低於保護價。'],
-   flow0:['紫色實心上三角','全市場的買權總和減賣權總和為負，主力的買權減賣權為正。','找全市場與主力金流方向相反的起點，觀察之後價格跟哪邊走。'+flow],
-   flow1:['橘色實心下三角','全市場的買權總和減賣權總和為正，主力的買權減賣權為負。','和紫色實心上三角反向，方便對照價格是否轉弱。'+flow],
-   flow2:['藍色空心圓','買權總和與買權主力金流一正一負，兩種方向都會標。','只看買權這一側的分歧，避免被賣權變化抵銷。方向要看附圖兩個數字。'+flow],
-   flow3:['棕色空心圓','賣權總和與賣權主力金流一正一負，兩種方向都會標。','只看賣權這一側的分歧，和買權背離分開比較。方向要看附圖兩個數字。'+flow],
-   studyOnly:['30 分鐘篩選','同類背離至少間隔 30 分鐘，且同盤要有 30 分鐘後的 K 棒。綜合、買權、賣權分開計時。','減少重複計數並保留後續觀察時間。這是歷史研究篩選，會檢查後續資料是否存在，沒有獨立的圖形。']
  }
 }
 function renderMarkerGuide(preferActive=false){
@@ -1894,13 +1828,13 @@ function initMarkerGuide(){
 }
 function updateMarkerPanel(){
  renderMarkerGuide(true)
- const state=readMarkers(),enabled=state.ids.filter(id=>id!=='studyOnly')
+ const state=readMarkers(),enabled=state.ids
  for(const button of $('presetList').children)button.setAttribute('aria-pressed',String(button.dataset.preset===presetName))
  $('presetCount').textContent=(presetName==='edited'?'已微調 · ':'')+enabled.length+' 項標記'
  $('presetHint').textContent=markerPresets[presetName]?.[1]??'微調會自動記住。存為我的設定後，可隨時切回。'
  $('saveMarks').disabled=JSON.stringify(state)===JSON.stringify(personalMarks)
  for(const group of $('markPanel').querySelectorAll('.markGroup')){
-   const checks=[...group.querySelectorAll('input[type=checkbox]')].filter(c=>c.id!=='studyOnly')
+   const checks=[...group.querySelectorAll('input[type=checkbox]')]
    group.querySelector('summary small').textContent=checks.filter(c=>c.checked).length+' / '+checks.length
  }
 }
@@ -1953,7 +1887,6 @@ function matchesDay(found,{ids,mode}){
 function dayMarkers(bars,minutes,history,limits,study,core,accept=()=>true){
  const found=new Set()
  let hasGold=false
- if(!core)markDivergences(bars)
  bars.forEach((bar,i)=>{
    const gold=goldSignal(bars,i)
    if(gold)hasGold=true
@@ -1962,7 +1895,6 @@ function dayMarkers(bars,minutes,history,limits,study,core,accept=()=>true){
    if(band>=0)found.add('band'+band)
    for(const key of setup(bar,bars[i-1],limits.attackMin,limits.orderMin,limits.moveMax))found.add('setup'+key)
    if(gold)found.add('setupG')
-   if(!core)for(const type of bar[study?'studyDivs':'divs'])found.add('flow'+type)
  })
  // A trade can enter the selected window after its signal.
  if(hasGold)
@@ -1988,7 +1920,6 @@ function summarizeDay(rows,history,core,stamp){
  const fixed=dayMarkers(bars,rows,history,{attackMin:Infinity,orderMin:Infinity,moveMax:0},false,core)
  const study=new Set(),moves=[[],[]],orders=[0,0],attack=[0,0]
  for(const [i,b] of bars.entries()){
-   for(const type of b.studyDivs||[])study.add('flow'+type)
    const delta=attackDelta(b)
    const kinds=setup(b,bars[i-1],0,0)
    if(kinds.includes('A')||kinds.includes('AN')){
@@ -2019,10 +1950,6 @@ function previousBars(entry){
 }
 function summaryMarkers(entry,limits,study){
  const found=new Set(entry.fixed)
- if(study){
-   for(const id of found)if(id.startsWith('flow'))found.delete(id)
-   for(const id of entry.study)found.add(id)
- }
  for(const side of [0,1]){
    const suffix=side?'N':''
    if(entry.attack[side]>0&&entry.attack[side]>=limits.attackMin)found.add('setupA'+suffix)
@@ -2074,7 +2001,7 @@ function resetDates(message='',keepSaved=false){
  draw()
 }
 function searchSettings(){
- return JSON.stringify([readMarkers().thresholds,$('studyOnly').checked])
+ return JSON.stringify([readMarkers().thresholds,false])
 }
 async function findDays(query,resume=false){
  if(!dates.length||!query.ids.length)return
@@ -2139,7 +2066,7 @@ function loadDateQuery(kind,choices){
 }
 function buildMarkerChoices(host){
  const choices=[]
- for(const [prefix,title] of [['setup','攻擊、掛單與訊號'],['sim','金星模擬交易'],['flow','金流背離'],['band','主散方向底色']]){
+ for(const [prefix,title] of [['setup','攻擊、掛單與訊號'],['sim','金星模擬交易'],['band','主散方向底色']]){
    const group=node('div','')
    group.append(node('b',title))
    for(const check of markerChecks.filter(c=>c.id.startsWith(prefix))){
@@ -2205,7 +2132,6 @@ function filter(start){
  const rows=all.filter(r=>session==='all'||r.session===session)
  filtered=aggregate(rows,period)
  if(period===3){
-   markDivergences(filtered)
    refreshSetups()
  }
  paneControls()
@@ -2535,21 +2461,6 @@ function drawSetup(ctx,kind,x,high,bodyWidth){
  }
  ctx.fill()
 }
-function drawDivergences(ctx,types,x,edge,radius){
- types.forEach((type,i)=>{
-   const y=edge-3-radius-i*(2*radius+2)
-   ctx.beginPath()
-   ctx.fillStyle=ctx.strokeStyle=divTypes[type][2]
-   if(type<2){
-     const dy=type===0?radius:-radius
-     ctx.moveTo(x,y-dy);ctx.lineTo(x+radius,y+dy);ctx.lineTo(x-radius,y+dy)
-     ctx.fill()
-   }else{
-     const stroke=Math.min(1.6,radius*.6)
-     ctx.lineWidth=stroke;ctx.arc(x,y,radius-stroke/2,0,Math.PI*2);ctx.stroke();ctx.lineWidth=1
-   }
- })
-}
 function renderTradeLog(research){
  const host=$('tradeLog')
  for(const k of tradeKeys)$('sim'+k).disabled=!research
@@ -2644,22 +2555,13 @@ function signalRows(rows,i,marks,flows,band,trades,limits){
    const [retail,large,total]=b.direction
    add('主散總和底色','棒末散戶 '+signed(retail)+'、大戶 '+signed(large)+'，總和 '+signed(total)+'，符合 '+bands[band][0]+'。','#334c60',bands[band][1])
  }
- for(const type of flows){
-   const [symbol,label,color]=divTypes[type], [call,put,mc,mp]=b.money
-   const before=flowSigns(prev.money)[Math.max(0,type-1)]
-   const pair=(a,z)=>'買權 '+fmt(a)+' − 賣權 ('+fmt(z)+') ＝ '+signed(a-z)
-   const values=type<2?'全市場 '+pair(call,put)+'，主力 '+pair(mc,mp):
-     '全市場 '+signed(type===2?call:put)+'，主力 '+signed(type===2?mc:mp)
-   add(symbol+' '+label,values+'，兩者正負相反。'+(before?'本棒背離方向對調。':'本棒開始背離。')+
-     (limits.studyOnly?'通過同類間隔及距收盤 30 分鐘篩選。':''),color)
- }
  return result
 }
 function renderSignalReadout(rows,i,marks,flows,band,trades){
  const host=$('signalReadout')
  const list=signalRows(rows,i,marks,flows,band,trades,{
    attackMin:$('attackMin').valueAsNumber,orderMin:$('orderMin').valueAsNumber,
-   moveMax:$('moveMax').valueAsNumber,studyOnly:$('studyOnly').checked
+   moveMax:$('moveMax').valueAsNumber
  })
  host.replaceChildren(node('small',barTime(rows[i])+(list.length?' · 標記判定':' · 此棒沒有已開啟的標記')))
  for(const item of list){
@@ -2695,21 +2597,9 @@ function draw(){
  levelButton.hidden=true
  const axes=[]
  const visible=groups.filter(([,k])=>!hiddenPanes.has(k))
- const hasMoney=groups.some(([,k])=>k==='money')
- const enabled=hasMoney&&period===3
  const needsDay=markerChecks.some(c=>markerOn(c)&&/^(setup|sim)/.test(c.id))
- const needsFlow=divChecks.some(markerOn)
- const notice=(needsDay||needsFlow)&&period!==3?'請切換至 3 分 K':needsDay&&session==='night'?'請切換至日盤或全日':needsFlow&&!hasMoney?'當日沒有選擇權金流資料':''
+ const notice=needsDay&&period!==3?'請切換至 3 分 K':needsDay&&session==='night'?'請切換至日盤或全日':''
  if($('presetNotice').textContent!==notice)$('presetNotice').textContent=notice
- for(const check of [...divChecks,$('studyOnly')])check.disabled=!enabled
- $('divStatus').textContent=!hasMoney?'當日無金流附圖':!enabled?'請切換至 3 分 K':$('studyOnly').checked?'30 分鐘篩選中':''
- const field=$('studyOnly').checked?'studyDivs':'divs'
- const events=view.map(r=>enabled?r[field].filter(type=>markerOn(divChecks[type])):[])
- const radius=Math.max(.75,Math.min(2.5,(canvas.clientWidth-77)/Math.max(1,view.length)*.28))
- // Reserve the same rows while panning, even when the densest event leaves view.
- const stack=enabled?Number(markerOn(divChecks[0])||markerOn(divChecks[1]))
-   +Number(markerOn(divChecks[2]))+Number(markerOn(divChecks[3])):0
- moneySpace=stack?Math.ceil(stack*(2*radius+2))+2:0
  attackSpace=period===3&&markerOn($('setupC2'))&&filtered.some(b=>b.setup.includes('C2'))?18:0
  const tradeMarks=renderTradeLog(period===3&&session!=='night')
  const price=hiddenPanes.has('price')?0:paneHeight('price')
@@ -2767,7 +2657,7 @@ function draw(){
  })
  ctx.restore()
  if(price){
- const headroom=Math.max(18,(research?(attackSpace?45:36):0)+moneySpace+3)
+ const headroom=Math.max(18,(research?(attackSpace?45:36):0)+3)
  const y=scale('price',view.flatMap(r=>[r.l,r.h]),headroom,price-tradeSpace-36-headroom),vol=Math.max(1,...view.map(r=>r.volume))
  const {low,high}=axes[0]
  for(const p of priceGrid(low,high))line(left,y(p),w-65,y(p),'#69859b30')
@@ -2787,7 +2677,6 @@ function draw(){
    })
    ctx.restore()
  }
- if(events[i].length)drawDivergences(ctx,events[i],x(i),y(r.h)-marks[i].length*(markerSize*1.3+2),radius)
  marks[i].forEach((kind,j)=>drawSetup(ctx,kind,x(i),y(r.h)-j*(markerSize*1.3+2),width))
  })
  }
@@ -2814,8 +2703,7 @@ function draw(){
  const base=top+rowHeight-6
  const localMarks=marks.map(list=>list.filter(kind=>setupApplies(kind,k)))
  const layers=localMarks.reduce((max,list)=>Math.max(max,list.length),0)
- const plotTop=top+22+layers*9+(k==='money'?moneySpace:0)
- if(k==='money'&&moneySpace)events.forEach((types,i)=>drawDivergences(ctx,types,x(i),plotTop,radius))
+ const plotTop=top+22+layers*9
  if(layers)localMarks.forEach((list,i)=>list.forEach((kind,j)=>{
    drawSetup(ctx,kind,x(i),plotTop-j*9,bodyWidth)
  }))
@@ -2895,7 +2783,7 @@ function draw(){
  const band=bandIndex(cur.direction?.[2])
  const enabledBand=bandHeight&&markerOn(bandChecks[band])?band:-1
  const trades=tradeEvents.filter(e=>e.bar===cur&&(e.key==='C2'?marks[selected].includes('C2'):tradeMarks.get(cur)?.includes(e)))
- renderSignalReadout(filtered,at,marks[selected],events[selected],enabledBand,trades)
+ renderSignalReadout(filtered,at,marks[selected],[],enabledBand,trades)
  let table=document.createElement('table'),head=table.insertRow()
  for(let label of ['時間','收盤','量',...groups.map(g=>g[0])])head.append(node('th',label))
  view.slice(Math.max(0,selected-2),selected+3).forEach(r=>{

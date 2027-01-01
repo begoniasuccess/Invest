@@ -10,8 +10,13 @@ class NativeDailyTest(unittest.TestCase):
                     for k in daily.FIELDS}
         self.doc = dict(period="1d",symbol="TX-1",bars={k:[r] for k,r in self.raw.items()})
 
+    def test_legacy_money_excluded(self):
+        expected = daily.decode(self.doc,self.day)
+        self.doc["bars"]["opmf_acc"] = self.doc["bars"]["opof"]
+        self.assertEqual(daily.decode(self.doc,self.day), expected)
+
     def test_native_only(self):
-        self.assertEqual(len(daily.decode(self.doc,self.day)),7)
+        self.assertEqual(len(daily.decode(self.doc,self.day)),6)
         for key,value in [("period","1m"),("symbol","TX-2")]:
             with self.assertRaises(ValueError):
                 daily.decode({**self.doc,key:value},self.day)
@@ -25,7 +30,7 @@ class NativeDailyTest(unittest.TestCase):
         values,issues,_,_=daily.inspect(self.raw)
         self.assertFalse(issues)
         self.assertEqual(values["direction"],[1,3,1])
-        self.assertEqual(values["money"],[1,3,1,2])
+        self.assertNotIn("money",values)
         self.assertEqual((values["iv"],values["atm"]),(4,1))
         self.raw["iv"]["volume"]=None
         self.raw["opof"]["low"]=0
@@ -50,11 +55,11 @@ class NativeDailyTest(unittest.TestCase):
         result=daily.assess(self.raw,{"iv":5},["iv"])
         self.assertEqual(result["state"],"ok")
         self.assertEqual(len(result["notes"]),3)
-        self.assertEqual(len(result["covered"]),3)
+        self.assertEqual(len(result["covered"]),2)
         self.assertEqual(daily.assess(self.raw,variants=["trade_info"])["state"],"review")
         self.assertEqual(daily.assess(self.raw,scheduled=False)["state"],"review")
 
     def test_versions(self):
         group=self.doc["bars"]["iv"]
         group.extend([group[0],dict(group[0],volume=5)])
-        self.assertEqual(len(daily.decode(self.doc,self.day)),8)
+        self.assertEqual(len(daily.decode(self.doc,self.day)),7)

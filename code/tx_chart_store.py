@@ -61,7 +61,6 @@ def engine():
       const bars=aggregate(rows,3), events=[]
       const add=(b,key,amount=null,move=null,study=null)=>
         events.push([b.stamp,b.session,clock(b.stamp).slice(11),key,amount,move,study])
-      if(!core)markDivergences(bars)
       for(const [i,b] of bars.entries()){
         const band=bandIndex(b.direction?.[2])
         if(band>=0)add(b,'band'+band)
@@ -71,7 +70,6 @@ def engine():
           if(key.startsWith('B'))add(b,'setup'+key,Math.abs(b.orders[2]-bars[i-1].orders[2]))
           else add(b,'setup'+key,Math.abs(delta),Math.sign(delta)*(b.c-b.o))
         }
-        for(const t of b.divs||[])add(b,'flow'+t,null,null,b.studyDivs.includes(t))
       }
       for(const e of goldTrade(bars,rows,history)||[])
         add(e.bar,e.key==='C2'?'setupC2':'sim'+e.key)

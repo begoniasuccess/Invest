@@ -257,7 +257,7 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(w.run(path), "retry")
         self.assertEqual(w.status()["queued"], 1)
         self.assertEqual(w.status()["attempt"], 1)
-        self.assertEqual(len(list(w.tx.cached(w.QUEUE.parent))), 7)
+        self.assertEqual(len(list(w.tx.cached(w.QUEUE.parent))), len(w.tx.NAMES))
         with patch.object(w, "run_local") as work:
             w.run(force=True)
             work.assert_called_once()
@@ -337,7 +337,7 @@ class WorkerTest(unittest.TestCase):
         self.assertFalse(w.minor_change(k,a,dict(b,low=None)))
         self.assertFalse(w.minor_change(k,a,dict(b,open=13,low=11,volume=47)))
         self.assertFalse(w.minor_change(k,dict(a,open=1999),dict(b,open=2001)))
-        self.assertTrue(w.minor_change("opmf_acc",a,dict(a,open=11,volume=51)))
+        self.assertFalse(w.minor_change("opmf_acc",a,dict(a,open=11,volume=51)))
         with closing(w.open_queue()) as q, patch.object(w.tx,"prepare") as prepare:
             q.execute("INSERT INTO quarantine VALUES(?,?,?,?,?,?,?)",
                       ("one",k,t,"數值衝突",json.dumps(a),json.dumps(b),0))
@@ -362,7 +362,7 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(w.ingest(q, first), "cached")
             self.assertEqual(w.ingest(q, mixed), "isolated")
             stats = w.tx_intake.summary(q)
-            self.assertEqual((stats["added"], stats["filled"], stats["duplicates"], stats["conflicts"]), (7,1,5,1))
+            self.assertEqual((stats["added"], stats["filled"], stats["duplicates"], stats["conflicts"]), (6,1,4,1))
             self.assertEqual(w.ingest(q, mixed), "isolated")
             self.assertEqual(w.tx_intake.summary(q)["isolated_total"], 1)
             values = {n: row for n,rows in w.tx.cached(w.tx.ROOT) for row in rows}
