@@ -1,5 +1,6 @@
 """Local chart index. Reuse the browser's pure marker functions in QuickJS."""
 import json
+from itertools import groupby
 from pathlib import Path
 
 import psycopg
@@ -122,14 +123,64 @@ DEFAULT = dict(ids=["setupP", "setupPN"], mode="any", session="day", start="08:4
                end="13:00", limits=dict(attackMin=220, orderMin=200, moveMax=-1), study=False)
 
 
+def confirmed_breakouts(c, signals):
+    """Check later bars in the same session, including bars after the signal cutoff."""
+    if not signals:
+        return set()
+    rows = c.execute("""
+        WITH minutes AS (
+            SELECT trade_date,stamp,h,c FROM tx.bars
+            WHERE period='1m' AND session='day' AND trade_date=ANY(%(days)s)
+            UNION ALL
+            SELECT trade_date,stamp,(payload->'TX1'->>'high')::numeric,
+                   (payload->'TX1'->>'close')::numeric
+            FROM tx.core_1m t
+            WHERE session='day' AND trade_date=ANY(%(days)s)
+              AND NOT EXISTS (SELECT FROM tx.coverage
+                              WHERE period='1m' AND trade_date=t.trade_date)
+        )
+        SELECT trade_date, stamp-stamp%%180000 AS start_ms, max(h) AS high,
+               max(c) FILTER (WHERE stamp%%180000=120000) AS close
+        FROM minutes
+        GROUP BY trade_date, stamp-stamp%%180000
+        HAVING count(DISTINCT stamp)=3 AND count(h)=3 AND count(c)=3
+        ORDER BY trade_date, start_ms
+    """, {"days": list(signals)})
+    hits = set()
+    for day, group in groupby(rows, lambda row: row["trade_date"]):
+        if three_above_high(group, signals[day]):
+            hits.add(str(day))
+    return hits
+
+
+def three_above_high(bars, signals):
+    # The lowest earlier signal high suffices. A new signal cannot confirm itself.
+    level = previous = None
+    streak = 0
+    for bar in bars:
+        stamp = bar["start_ms"]
+        if previous is None or stamp != previous + 180000:
+            streak = 0
+        streak = streak + 1 if level is not None and bar["close"] > level else 0
+        if streak == 3:
+            return True
+        if stamp in signals and (level is None or bar["high"] < level):
+            level, streak = bar["high"], 0
+        previous = stamp
+    return False
+
+
 def search(c, rule, days=None):
     c.execute("SET LOCAL max_parallel_workers_per_gather=0")
     ids = sorted(set(rule["ids"]))
     params = dict(rule["limits"], ids=ids, study=rule["study"], session=rule.get("session", "all"),
                   start=rule.get("start", "00:00"), end=rule.get("end", "24:00"),
                   n=len(ids) if rule["mode"] == "all" else 1, days=days)
-    return {str(r["day"]) for r in c.execute("""
-        SELECT day FROM tx.marker_events
+    confirm = rule.get("threeAboveHigh")
+    if confirm and (ids != ["setupP"] or params["session"] != "day"):
+        raise ValueError("連三根突破僅適用日盤多方攻擊、價格未跟上")
+    matches = c.execute("""
+        SELECT day, array_agg(stamp) AS stamps FROM tx.marker_events
         WHERE marker=ANY(%(ids)s) AND (%(days)s::date[] IS NULL OR day=ANY(%(days)s::date[]))
           AND (%(session)s='all' OR session=%(session)s)
           AND CASE WHEN %(start)s < %(end)s THEN minute>=%(start)s AND minute<%(end)s
@@ -139,7 +190,10 @@ def search(c, rule, days=None):
                THEN %(orderMin)s ELSE %(attackMin)s END)
           AND (marker NOT IN ('setupP','setupPN') OR movement<=%(moveMax)s)
         GROUP BY day HAVING count(DISTINCT marker)>=%(n)s
-    """, params)}
+    """, params)
+    if confirm:
+        return confirmed_breakouts(c, {r["day"]: set(r["stamps"]) for r in matches})
+    return {str(r["day"]) for r in matches}
 
 
 def lock(c):
@@ -163,8 +217,10 @@ def update_folders(c, items, changed=None):
             continue
         hits = search(c, criteria, changed) - set(rule["excluded"])
         days, auto = set(f["days"]), set(rule.get("autoDays", []))
-        if revised:
+        if revised or criteria.get("threeAboveHigh"):
             indexed = {str(r["day"]) for r in c.execute("SELECT day FROM tx.marker_status")}
+            if changed is not None:
+                indexed &= set(map(str, changed))
             remove = (auto & indexed) - hits
             days -= remove
             auto -= remove

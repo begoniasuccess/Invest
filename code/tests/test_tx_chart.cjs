@@ -354,6 +354,18 @@ assert.equal(chooseDay(days,'',null,'20'),'23')
  assert(!signal(252,219,0,99))
  assert(!signal(252,220,0,100))
  assert(!signal(255,0,220,101))
+ const breakout={...legacy,ids:['setupP'],end:'12:30',threeAboveHigh:true}
+ const candles=aggregate(ticks,3).map(r=>({...r,h:101}))
+ const check=()=>rule.ruleMatches(breakout,candles,ticks,[],true)
+ Object.assign(candles[74],{attack:[220,0],c:99})
+ for(const i of [75,76,78,79])candles[i].c=102
+ candles[77].c=101
+ assert(!check()) // equality breaks the streak
+ candles[80].c=102
+ assert(check()) // later confirmation past the cutoff
+ candles[74].attack=[0,0]
+ Object.assign(candles[75],{attack:[220,0],c:99})
+ assert(!check()) // 12:30 is excluded
  const both={...legacy,mode:'all'}
  ticks[0].attack=[220,0];ticks[2].c=99
  ticks[3].attack=[0,220];ticks[5].c=101

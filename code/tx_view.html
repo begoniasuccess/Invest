@@ -339,6 +339,8 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label>掛單變化絕對值 ≥ <input id="ruleOrder" type="number" min="0" required></label>
    <label>順向漲跌 ≤ <input id="ruleMove" type="number" required> 點</label>
   </div>
+  <label><input type="checkbox" id="ruleThreeAbove"> △ 後連續 3 根收盤高於訊號棒最高價</label>
+  <small>僅適用日盤「多方攻擊、價格未跟上」。時間範圍只限制 △，後續可等到當日日盤收盤，平高不算。</small><br>
   <small>門檻只影響攻擊與掛單標記。修改條件後，會加入符合日期並移除不再符合的自動收藏。手動收藏一律保留，手動移除的日期不會加回。</small>
   <div class="flex"><button type="submit">儲存並啟用</button><button type="button" id="ruleCancel">取消</button><span id="ruleError" role="alert"></span></div>
  </form>
@@ -1223,11 +1225,13 @@ function windowCoversMarkers(rule){
 }
 function ruleDescription(rule){
  return ({day:'日盤',night:'夜盤',all:'全日'})[rule.session]+' '+rule.start+'–'+rule.end+' · '+
-   rule.ids.map(id=>$(id).closest('label').textContent.trim()).join(rule.mode==='all'?' 且 ':' 或 ')
+   rule.ids.map(id=>$(id).closest('label').textContent.trim()).join(rule.mode==='all'?' 且 ':' 或 ')+
+   (rule.threeAboveHigh?' · 後續連續 3 根收盤高於 △ 最高價':'')
 }
 const ruleSessions={day:['08:45','13:45'],night:['15:00','05:00'],all:['15:00','13:45']}
 let ruleInputs=[],ruleTarget=null
 function showCriteria(rule){
+ $('ruleThreeAbove').checked=!!rule.threeAboveHigh
  for(const c of ruleInputs)c.checked=rule.ids.includes(c.value)
  $('ruleAttack').value=rule.limits.attackMin
  $('ruleOrder').value=rule.limits.orderMin
@@ -1279,6 +1283,12 @@ function initRuleForm(){
      session:$('ruleSession').value,start:$('ruleStart').value,end:$('ruleEnd').value,
      limits:{attackMin:$('ruleAttack').valueAsNumber,orderMin:$('ruleOrder').valueAsNumber,
        moveMax:$('ruleMove').valueAsNumber},study:false}
+   if($('ruleThreeAbove').checked){
+     if(criteria.session!=='day'||criteria.ids.length!==1||criteria.ids[0]!=='setupP'){
+       error.textContent='連三根突破請選日盤，並只勾選 △ 多方攻擊、價格未跟上。';return
+     }
+     criteria.threeAboveHigh=true
+   }
    if(!criteria.ids.length){error.textContent='請至少勾選一個標記。';return}
    const [from,to]=ruleSessions[criteria.session]
    const order=t=>t<from?'1'+t:'0'+t
@@ -1328,6 +1338,21 @@ function needsHistory(rule){
  return rule.ids.some(id=>id==='setupC2'||id.startsWith('sim'))
 }
 function ruleMatches(rule,bars,rows,prior,core){
+ if(rule.threeAboveHigh){
+   const {attackMin,orderMin,moveMax}=rule.limits
+   return bars.some((b,i)=>{
+     if(!inRuleWindow(b,rule)||!setup(b,bars[i-1],attackMin,orderMin,moveMax).includes('P'))return false
+     let streak=0
+     for(let j=i+1;j<bars.length;j++){
+       const r=bars[j]
+       if(r.session!=='day')break
+       if(r.stamp!==bars[j-1].stamp+180000)streak=0
+       streak=r.end===r.stamp+120000&&r.c>b.h?streak+1:0
+       if(streak===3)return true
+     }
+     return false
+   })
+ }
  return matchesDay(dayMarkers(bars,rows,prior,rule.limits,rule.study,core,b=>inRuleWindow(b,rule)),rule)
 }
 async function syncAttackFavorites(){
