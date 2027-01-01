@@ -16,6 +16,24 @@ class DownloadTests(unittest.TestCase):
 
     @patch("import_event.time.sleep")
     @patch("tx_chart_store.after_import")
+    @patch("tx_worker.pending_progress", side_effect=[(1,), (2,), (3,)])
+    @patch("tx_worker.drain", side_effect=["pending", "pending", "need_capture"])
+    def test_resume_without_another_download(self, drain, progress, refresh, sleep):
+        self.assertTrue(import_event.handle("tx"))
+        self.assertEqual(drain.call_count, 3)
+        self.assertEqual(refresh.call_count, 3)
+
+    @patch("import_event.time.sleep")
+    @patch("tx_chart_store.after_import")
+    @patch("tx_worker.pending_progress", return_value=(1,))
+    @patch("tx_worker.drain", return_value="pending")
+    def test_stalled(self, drain, progress, refresh, sleep):
+        self.assertFalse(import_event.handle("tx"))
+        drain.assert_called_once()
+
+    @patch("tx_worker.pending_progress", lambda: None)
+    @patch("import_event.time.sleep")
+    @patch("tx_chart_store.after_import")
     def test_tx(self, refresh, sleep):
         with patch.object(tx_inbox, "downloads", return_value=iter([])), \
              patch.object(tx_inbox, "daily_files", return_value=iter([])), \

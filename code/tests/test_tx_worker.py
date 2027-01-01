@@ -146,6 +146,55 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(w.tx_core.classify(items,{"b":1},{"c"}),["a"])
         self.assertEqual([v["core"] for v in items.values()],["ready","review","stored","partial"])
 
+    def test_recent_priority(self):
+        target = date(2026, 7, 20)
+        gaps = {k: {"count": 0} for k in w.tx_core.KEYS}
+        items = {str(date(2026, 7, d)): dict(state=state, gaps=gaps)
+                 for d, state in [(20, "ready"), (21, "ready"), (22, "review"),
+                                  (23, "partial"), (24, "ready"), (27, "review")]}
+        index = dict(items=items, core_conflicts={"2026-07-27": 1})
+        order = []
+        with closing(w.open_queue()) as q, patch.object(w, "connection"), \
+                patch.object(w.tx, "batch_connections"), patch.object(w, "store_ready") as store, \
+                patch.object(w.tx_core, "store_days") as core:
+            store.side_effect = lambda q, idx, keys, *args: order.extend(keys)
+            core.side_effect = lambda q, subset, *args: order.extend(subset["items"])
+            self.assertEqual(w.store_recent(q, index, target, 3), 3)
+            self.assertEqual(order, ["2026-07-24", "2026-07-23", "2026-07-22"])
+            self.assertEqual(items["2026-07-27"]["core"], "review")
+            self.assertIsNone(w.pending_progress())
+            w.event(q, "pending")
+            before = w.pending_progress()
+            w.event(q, "pending")
+            self.assertEqual(before, w.pending_progress())
+            w.event(q, "core_ok")
+            w.event(q, "pending")
+            self.assertNotEqual(before, w.pending_progress())
+
+    def test_priority_shares_cursor_budget_and_rechecks_on_delivery(self):
+        end, target, previous = date(2026, 7, 27), date(2026, 7, 21), date(2026, 7, 20)
+        report = dict(ready=True, previous=previous, fingerprint="ok",
+                      night=840, day=300, gaps={}, audit={})
+        with closing(w.open_queue()) as q, patch.object(w, "latest_closed", return_value=end), \
+                patch.object(w, "connection") as connect, patch.object(w, "inspect_history"), \
+                patch.object(w, "import_ready", side_effect=[3, 4]) as recent, \
+                patch.object(w.tx, "process", return_value=report) as process, \
+                patch.object(w, "conflict_days", return_value={}), patch.object(w, "confirm") as confirm:
+            reader = connect.return_value.__enter__.return_value
+            reader.execute.return_value.fetchone.side_effect = [(target, end), (0,), (previous, end), (0,)]
+            w.run_local(q, tick=True)
+            recent.assert_called_once_with(q, target, 4, False, recent=True)
+            confirm.assert_called_once_with(q, target, previous, reader)
+            self.assertEqual(w.get(q, "status"), "pending")
+            self.assertEqual(w.get(q, "recent_checked"), str(end))
+            q.execute("INSERT INTO inbox VALUES('fresh',1,NULL)")
+            process.reset_mock()
+            w.run_local(q, tick=True)
+            recent.assert_called_with(q, previous, 4, False, recent=True)
+            process.assert_not_called()
+            self.assertIsNone(w.get(q, "recent_checked"))
+            self.assertEqual(w.get(q, "target"), str(previous))
+
     def test_timer_backlog(self):
         folder = w.tx_inbox.FOLDER
         folder.mkdir()

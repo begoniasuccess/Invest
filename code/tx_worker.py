@@ -5,6 +5,7 @@ import sqlite3
 import time
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
+from itertools import groupby
 from pathlib import Path
 
 import psycopg
@@ -397,7 +398,10 @@ def inventory(q, target, covered, full=False):
             preview = dict(date=str(upcoming), review=True)
     put(q, "unclosed", preview)
     files = []
-    # prepare(target) has already refreshed the file index under the worker lock.
+    # Refresh spans even when there is no upcoming calendar day or cursor preview.
+    if not upcoming:
+        for _ in tx.cached(tx.ROOT, (0, 0)):
+            pass
     with closing(sqlite3.connect(tx.ROOT / "ranges.sqlite3")) as idx:
         indexed = dict((p,(sha,lo,hi)) for p,sha,lo,hi in idx.execute("SELECT path,sha,lo,hi FROM files"))
     for path, _, _ in tx.cache_files(tx.ROOT):
@@ -449,7 +453,7 @@ def inventory(q, target, covered, full=False):
     return result
 
 
-def import_ready(q, target, limit, full):
+def import_ready(q, target, limit, full, *, recent=False):
     with connection() as conn:
         covered = {r[0] for r in conn.execute("SELECT trade_date FROM tx.coverage WHERE period='1m'")}
         pending = get(q, "ahead_inflight")
@@ -460,6 +464,8 @@ def import_ready(q, target, limit, full):
             remember(q, day, "ok")
         put(q, "ahead_inflight", None)
     index = inventory(q, target, covered, full)
+    if recent:
+        return store_recent(q, index, target, limit)
     ready = sorted((k for k,v in index["items"].items()
                     if v["state"]=="ready" and k!=str(target)), reverse=True)
     if ready:
@@ -472,6 +478,32 @@ def import_ready(q, target, limit, full):
     more = tx_core.store_days(q,index,limit-len(ready),connection)
     put(q, "inventory", index)
     return more
+
+
+def store_recent(q, index, target, limit):
+    """Merge full and core candidates newer than the history cursor in date order."""
+    items = {k: v for k, v in index["items"].items() if k > str(target)}
+    complete = {k for k, v in items.items() if v["state"] == "ready"}
+    partial = {k: v for k, v in items.items() if k not in complete}
+    stored = set()
+    if any(v.get("core") == "stored" for v in partial.values()):
+        with connection() as reader:
+            stored = {str(r[0]) for r in reader.execute(
+                "SELECT trade_date FROM tx.core_1m WHERE trade_date>%s "
+                "GROUP BY trade_date HAVING count(*)=1140", (target,))}
+    core = tx_core.classify(partial, index["core_conflicts"], stored)
+    keys = sorted(complete.union(core), reverse=True)[:limit]
+    for is_complete, group in groupby(keys, key=complete.__contains__):
+        batch_keys = list(group)
+        if is_complete:
+            with tx.batch_connections() as batch, connection() as reader:
+                reader.autocommit = True
+                store_ready(q, index, batch_keys, batch, reader)
+        else:
+            subset = dict(items={k: partial[k] for k in batch_keys}, core_conflicts=index["core_conflicts"])
+            tx_core.store_days(q, subset, len(batch_keys), connection)
+        put(q, "inventory", index)
+    return len(keys)
 
 
 def store_ready(q, index, keys, batch, reader):
@@ -504,7 +536,15 @@ def run_local(q, full=False, tick=False):
         last = conn.execute("SELECT extract(epoch FROM max(started_at))::bigint FROM tx.batch_log "
                             "WHERE period='1m' AND status='ok'").fetchone()[0]
         put(q, "last_ok", last)
-    for step in range(4):
+    # Reserve the same four-day budget across both paths, including verified skips.
+    # A new delivery (even within a continuation) invalidates the previous pass.
+    # Once caught up, advancing the history cursor only crosses verified days.
+    used = 0
+    if (full or get(q, "recent_checked") != str(end) or get(q, "ahead_inflight")
+            or q.execute("SELECT 1 FROM inbox WHERE done IS NULL LIMIT 1").fetchone()):
+        used = import_ready(q, target, 4, full, recent=True)
+        put(q, "recent_checked", str(end) if used < 4 else None)
+    for step in range(used, 4):
         put(q, "target", str(target))
         put(q, "preview", None)
         report = tx.process(target)
@@ -690,6 +730,18 @@ def stable_backlog(q):
     if first:
         return first[2]
     return any(stable for _, _, stable in tx_inbox.downloads(folder))
+
+
+def pending_progress():
+    """A stale pending flag alone must not keep the notification alive."""
+    if not QUEUE.exists():
+        return None
+    with closing(sqlite3.connect(QUEUE.as_uri() + "?mode=ro", uri=True)) as q:
+        if get(q, "status") != "pending":
+            return None
+        return (get(q, "target"), get(q, "archive_progress", {}).get("cursor"),
+                q.execute("SELECT max(rowid) FROM deliveries").fetchone()[0],
+                q.execute("SELECT max(id) FROM events WHERE status IN ('ok','core_ok')").fetchone()[0])
 
 
 def drain():
