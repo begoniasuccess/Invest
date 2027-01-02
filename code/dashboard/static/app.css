@@ -401,26 +401,7 @@ body.panel-open::after { content: ""; position: fixed; inset: 0; z-index: 240; b
 .kline-scale-tabs button { flex: 1; }
 .kline-filter-grid input[type="datetime-local"] { min-width: 0; }
 
-/* 隔日日盤情境研究 */
-.next-day-filter-grid{display:grid;grid-template-columns:repeat(5,minmax(135px,1fr)) auto;gap:14px;align-items:end}
-.next-day-filter-grid label{display:block;margin-bottom:7px;color:#4d5d72;font-size:.82rem;font-weight:700}
-.next-day-summary{grid-template-columns:repeat(6,minmax(0,1fr))}
-.next-day-summary .summary-card strong{font-size:1.38rem;line-height:1.25}
-.next-day-summary .summary-card small{display:block;margin-top:5px;color:#7b8798;font-size:.75rem}
-.metric-positive{color:#087b5b!important}.metric-negative{color:#c04655!important}
-.next-day-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:18px}
-.next-day-wide{grid-column:1/-1}.next-day-chart{height:390px}.next-day-chart-lg{height:460px}.next-day-heatmap{height:520px}
-.next-day-chart-grid .panel-heading p,.next-day-table-card .panel-heading p{margin:4px 0 0;color:#718096;font-size:.82rem}
-.next-day-table-card tbody tr{cursor:pointer;transition:background .15s ease}.next-day-table-card tbody tr:hover{background:#eef5ff}
-.direction-chip{display:inline-flex;align-items:center;justify-content:center;min-width:34px;padding:3px 10px;border-radius:999px;font-weight:800;font-size:.78rem}
-.direction-chip.long{color:#08765b;background:#e5f7f1}.direction-chip.short{color:#bd4654;background:#fdecef}
 .sample-warning{display:inline-block;margin-left:6px;padding:2px 6px;border-radius:6px;background:#fff1d3;color:#98640c;font-size:.65rem;font-weight:700}
-.low-sample-row{background:#fffdf8}.next-day-definition-card{margin-top:18px}
-.next-day-definition-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:0 22px 22px}
-.next-day-definition-grid>div{padding:15px;border:1px solid #e5eaf1;border-radius:12px;background:#fafbfd}
-.next-day-definition-grid strong,.next-day-definition-grid span{display:block}.next-day-definition-grid strong{margin-bottom:5px;color:#24364d}.next-day-definition-grid span{color:#69778a;font-size:.82rem;line-height:1.55}
-@media(max-width:1200px){.next-day-filter-grid{grid-template-columns:repeat(3,1fr)}.next-day-summary{grid-template-columns:repeat(3,1fr)}.next-day-definition-grid{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:767px){.next-day-filter-grid,.next-day-summary,.next-day-chart-grid,.next-day-definition-grid{grid-template-columns:1fr}.next-day-wide{grid-column:auto}.next-day-chart{height:360px}.next-day-heatmap{height:560px}}
 
 /* ===== 全域資料更新中心（2026-10-27） ===== */
 /* 舊的分頁內更新入口保留 DOM 供既有 JS 相容，但視覺上統一收斂到全域更新中心。 */
