@@ -1399,14 +1399,14 @@ function initFavorites(){
  setInterval(checkFavoriteDays,180000)
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkFavoriteDays()})
 }
-async function chartRefresh(){
+async function chartRefresh(initialDays){
  const active=dateSearch
  stopFinding()
  $('dateStatus').textContent=''
  $('dateToggle').disabled=$('findDays').disabled=$('refresh').disabled=true
  $('allDays').hidden=true
  try{
-  dates=await api('./chart-days')
+  dates=initialDays??await api('./chart-days')
   const old=chooseDay(dates,$('day').value,params.get('day'),lastView.day)
   if(activeFolder){
     const folder=favorites.find(f=>f.name===activeFolder)
@@ -1420,7 +1420,7 @@ async function chartRefresh(){
   if(!dates.length){$('error').textContent='尚無已入庫的分鐘資料';return}
   if(active&&dateSearch===active)await findDays(active,true)
   else await loadDay()
-  syncAttackFavorites()
+  if(!initialDays)await syncAttackFavorites()
  }catch{fail()}
  finally{
    $('dateToggle').disabled=$('findDays').disabled=$('refresh').disabled=false
@@ -1434,7 +1434,13 @@ async function loadDay(){
  try{
  const ix=dates.findIndex(r=>r.trade_date===day)
  const core=dates[ix].core
- const data=await api('./minute?day='+day+(core?'&core=true':''))
+ const candidate=dates[ix+1]
+ const query=new URLSearchParams({day,core:Boolean(core)})
+ if(candidate){
+   query.set('ref',candidate.trade_date)
+   query.set('ref_core',Boolean(candidate.core))
+ }
+ const {rows:data,previous:prices}=await api('./chart-session?'+query)
  if(id!==seq)return
  let prior=[]
  const dayBars=aggregate(data.filter(r=>r.session==='day'),3)
@@ -1444,7 +1450,7 @@ async function loadDay(){
  const prevDate=previousSession(data)
  const ref=dates.find(r=>r.trade_date===prevDate)
  const read=r=>r?api('./minute?day='+r.trade_date+(r.core?'&core=true':'')).catch(()=>null):null
- const reference=read(ref)
+ const reference=ref&&ref===candidate?prices:read(ref)
  const [previous,history]=await Promise.all([reference,needsPrior&&older!==ref?read(older):reference])
  if(id!==seq)return
  if(needsPrior&&older)prior=history?aggregate(history.filter(r=>r.session==='day'),3):null
@@ -2873,7 +2879,7 @@ $('older').onclick=()=>change($('day').selectedIndex+1)
 $('newer').onclick=()=>change($('day').selectedIndex-1)
 $('latest').onclick=()=>change(0)
 async function startChart(){
- await openSettings()
+ const [,initialDays]=await Promise.all([openSettings(),api('./chart-days')])
  try{lastView=JSON.parse(localStorage.getItem(viewKey))||{}}catch{}
  for(const n of [1,3,5,10,15,30,60]){
   const b=node('button',n+' 分')
@@ -2899,7 +2905,7 @@ async function startChart(){
    saveLayout()
  }
  setPeriod(period)
- $('refresh').onclick=chartRefresh;window.onresize=draw;chartRefresh()
+ $('refresh').onclick=()=>chartRefresh();window.onresize=draw;await chartRefresh(initialDays)
 }
 if(charts){
  startChart().catch(()=>{$('error').textContent='無法載入圖表設定，請確認資料庫連線後重新整理。'})

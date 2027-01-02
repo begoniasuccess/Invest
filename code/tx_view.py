@@ -9,7 +9,7 @@ from pathlib import Path
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from psycopg.rows import dict_row
 
@@ -293,29 +293,60 @@ def marker_seed():
 @app.get("/minute")
 def minute(day: date, core: bool = False):
     with connect() as c:
-        # A worker process costs more than a single indexed session on Windows.
-        c.execute("SET LOCAL max_parallel_workers_per_gather=0")
-        if core:
-            rows = c.execute("SELECT stamp, session, payload FROM tx.core_1m "
-                             "WHERE trade_date=%s ORDER BY stamp", (day,)).fetchall()
-            if len(rows) != 1140:
-                raise HTTPException(409, "第一階段筆數待核對")
-            for row in rows:
-                raw = row.pop("payload")
-                row.update(zip(("o","h","l","c","volume"),
-                               (raw["TX1"][k] for k in tx_worker.tx.KEYS)))
-                for key in tx_worker.tx_core.KEYS[1:]:
-                    _, name, fields = tx_worker.tx.FIELDS[key]
-                    row[name] = [raw[key][k] for k in fields.split()]
-            return rows
-        rows = c.execute("""
-            SELECT stamp, session, o,h,l,c,volume,direction,attack,orders,flow
-            FROM tx.bars LEFT JOIN tx.indicators USING(period,stamp)
-            WHERE period='1m' AND trade_date=%s ORDER BY stamp
-        """, (day,)).fetchall()
+        return minute_rows(c, day, core)
+
+
+def minute_rows(c, day, core):
+    # A worker process costs more than a single indexed session on Windows.
+    c.execute("SET LOCAL max_parallel_workers_per_gather=0")
+    if core:
+        rows = c.execute("SELECT stamp, session, payload FROM tx.core_1m "
+                         "WHERE trade_date=%s ORDER BY stamp", (day,)).fetchall()
+        if len(rows) != 1140:
+            raise HTTPException(409, "第一階段筆數待核對")
+        for row in rows:
+            raw = row.pop("payload")
+            row.update(zip(("o","h","l","c","volume"),
+                           (raw["TX1"][k] for k in tx_worker.tx.KEYS)))
+            for key in tx_worker.tx_core.KEYS[1:]:
+                _, name, fields = tx_worker.tx.FIELDS[key]
+                row[name] = [raw[key][k] for k in fields.split()]
+        return rows
+    rows = c.execute("""
+        SELECT stamp, session, o,h,l,c,volume,direction,attack,orders,flow
+        FROM tx.bars LEFT JOIN tx.indicators USING(period,stamp)
+        WHERE period='1m' AND trade_date=%s ORDER BY stamp
+    """, (day,)).fetchall()
     if not rows:
         raise HTTPException(404, "無分鐘資料")
     return rows
+
+
+def reference_prices(c, day, core):
+    # Only day-session OHLC is needed for yesterday's close and early ATR.
+    if core:
+        return c.execute("""
+            SELECT stamp, session, payload->'TX1'->'open' AS o,
+                   payload->'TX1'->'high' AS h, payload->'TX1'->'low' AS l,
+                   payload->'TX1'->'close' AS c
+            FROM tx.core_1m WHERE trade_date=%s AND session='day' ORDER BY stamp
+        """, (day,)).fetchall()
+    return c.execute("""
+        SELECT stamp, session, o,h,l,c FROM tx.bars
+        WHERE period='1m' AND trade_date=%s AND session='day' ORDER BY stamp
+    """, (day,)).fetchall()
+
+
+@app.get("/chart-session")
+def chart_session(day: date, core: bool = False, ref: date | None = None, ref_core: bool = False):
+    with connect() as c:
+        c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        rows = minute_rows(c, day, core)
+        previous = reference_prices(c, ref, ref_core) if ref and ref < day else []
+    # Numeric quotes are JSON numbers. Avoid another recursive walk of every tick.
+    payload = json.dumps(dict(rows=rows, previous=previous), default=float,
+                         allow_nan=False, separators=(",", ":"))
+    return Response(payload, media_type="application/json")
 
 
 @app.get("/daily")
