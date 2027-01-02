@@ -19,7 +19,8 @@ lock = Lock()
 
 def worker_stats(day):
     folder = log.ROOT.parent / "daily-worker" / "runs" / str(day)
-    rows = [json.loads(p.read_text(encoding="utf8")) for p in sorted(folder.glob("*.json"))]
+    rows = [log.read_event(str(p), st.st_mtime_ns, st.st_size)
+            for p in sorted(folder.glob("*.json")) for st in [p.stat()]]
     return dict(count=len(rows), seconds=round(sum(r["seconds"] for r in rows), 2),
                 completed=sum(r["step"] == "completed" for r in rows),
                 last=rows[-1] if rows else None)

@@ -1,5 +1,7 @@
 """Per-event files let the local scheduler and dashboard share verified progress."""
 import json
+from functools import lru_cache
+from os import scandir
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -33,11 +35,22 @@ def record(day, task, state, note):
     temp.replace(path)
 
 
+@lru_cache(maxsize=32768)
+def read_event(path, modified, size):
+    # Each event is atomically published under a unique name.
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
 def summary(day):
     events = []
-    for path in (ROOT / day.isoformat()).glob("*.json"):
-        event = json.loads(path.read_text(encoding="utf-8"))
-        events.append(event)
+    folder = ROOT / day.isoformat()
+    if not folder.exists():
+        return {}, []
+    with scandir(folder) as entries:
+        for entry in entries:
+            if entry.name.endswith(".json"):
+                stat = entry.stat()
+                events.append(read_event(entry.path, stat.st_mtime_ns, stat.st_size).copy())
     events.sort(key=lambda e: e["at"])
     latest = {e["task"]: e for e in events}
     return latest, events

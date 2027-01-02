@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import io
+import logging
+from contextlib import asynccontextmanager
+from threading import Thread
 import json
 import re
 from datetime import datetime
@@ -51,7 +54,26 @@ from tx_view import app as tx_view_app
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
+def _warm_pages():
+    from dashboard.chips import progress_snapshot
+    from dashboard.daily_api import status
+    from dashboard.research_lab_service import _history_index
+
+    for load in (status, _history_index, progress_snapshot):
+        try:
+            load()
+        except Exception:
+            logging.getLogger(__name__).warning("Dashboard warmup failed for %s", load.__name__)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    Thread(target=_warm_pages, name="dashboard-warmup", daemon=True).start()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="級距統計",
     description="加權指數與台指期日盤、夜盤、全日歷史統計",
     version="2.0.0",

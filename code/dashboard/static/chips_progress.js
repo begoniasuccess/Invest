@@ -118,11 +118,11 @@ function render(){
   });
   select(selected);
 }
-async function load(){
+async function load(refresh=false){
   $("update").disabled=true;
   $("message").textContent="核對本機資料中…";
   try{
-    const result=await fetch("/tx-chips/reports/progress/data",{cache:"no-store"});
+    const result=await fetch("/tx-chips/reports/progress/data"+(refresh?"?refresh=true":""),{cache:"no-store"});
     if(!result.ok)throw Error();
     dataset=await result.json();
     render();
@@ -133,5 +133,5 @@ $("close").onclick=()=>{select(-1);$("overview").scrollIntoView({block:"start"})
 $("from").onchange=$("to").onchange=()=>select(selected);
 $("reset").onclick=()=>{$("from").value=$("to").value="";select(selected)};
 $("scope").onchange=$("filter").onchange=()=>select(selected);
-$("update").onclick=load;
+$("update").onclick=()=>load(true);
 load();

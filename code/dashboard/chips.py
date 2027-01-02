@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.templating import Jinja2Templates
 
 import chips_reports
+from dashboard.page_cache import snapshot
 
 router = APIRouter(prefix="/tx-chips/reports")
 
@@ -21,10 +22,17 @@ def page(request: Request):
     )
 
 
-@router.get("/progress/data")
-def progress_data():
+@snapshot(60)
+def progress_snapshot():
     from chips_progress import progress
     return progress()
+
+
+@router.get("/progress/data")
+def progress_data(refresh: bool = False):
+    if refresh:
+        progress_snapshot.cache_clear()
+    return progress_snapshot()
 
 
 @router.get("/data")
@@ -41,4 +49,7 @@ def sync(request: Request):
             request.headers.get("x-invest-local") != "1" or
             request.headers.get("origin") != str(request.base_url).rstrip("/")):
         raise HTTPException(403)
-    return chips_reports.sync()
+    try:
+        return chips_reports.sync()
+    finally:
+        progress_snapshot.cache_clear()

@@ -15,7 +15,7 @@ def client():
 def sample(tmp_path,monkeypatch):
     root=tmp_path/'Invest';code=root/'code';dash=code/'dashboard';dash.mkdir(parents=True)
     lab=root/'research_lab';lab.mkdir();out=root/'output';out.mkdir()
-    for name in ('research_lab_service.py','research_lab_worker.py','research_lab_review.py'):
+    for name in ('page_cache.py','research_lab_service.py','research_lab_worker.py','research_lab_review.py'):
         shutil.copy2(Path(s.__file__).with_name(name),dash/name)
     (dash/'__init__.py').touch();(code/'backtest').mkdir();(code/'backtest/__init__.py').touch()
     src=code/'backtest/demo.py';src.write_text('''import argparse, os, time

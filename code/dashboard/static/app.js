@@ -229,11 +229,27 @@ function renderTable(payload) {
   }).join("")}</tr>`).join("");
 }
 
+let plotlyReady;
+function ensurePlotly() {
+  if (!plotlyReady) plotlyReady = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.plot.ly/plotly-2.35.2.min.js";
+    script.onload = resolve;
+    script.onerror = () => {
+      plotlyReady = null;
+      script.remove();
+      reject(new Error("圖表套件載入失敗，請重試"));
+    };
+    document.head.append(script);
+  });
+  return plotlyReady;
+}
+
 async function loadDashboard(showSuccess = false) {
   hideAlert();
   setLoading(true);
   try {
-    const payload = await requestJson(`/api/dashboard?${queryString()}`);
+    const [payload] = await Promise.all([requestJson(`/api/dashboard?${queryString()}`), ensurePlotly()]);
     state.payload = payload;
     applySourceBounds(payload);
     $("sourceBadge").innerHTML = `<i class="bi bi-database-check"></i> ${payload.source.min_date} ～ ${payload.source.max_date}`;
@@ -281,7 +297,7 @@ $("endYear").addEventListener("change", () => {
   saveSettings();
 });
 $("downloadBtn").addEventListener("click", () => { window.location.href = `/api/export.csv?${queryString()}`; });
-$("saveChartBtn").addEventListener("click", () => Plotly.downloadImage("distributionChart", { format: "png", filename: "級距統計", width: 1400, height: 800 }));
+$("saveChartBtn").addEventListener("click", () => window.Plotly && $("distributionChart").data && Plotly.downloadImage("distributionChart", { format: "png", filename: "級距統計", width: 1400, height: 800 }));
 $("chartExpandBtn").addEventListener("click", () => toggleExpandedPanel("chartPanel"));
 $("tableExpandBtn").addEventListener("click", () => toggleExpandedPanel("tablePanel"));
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeExpandedPanel(); });

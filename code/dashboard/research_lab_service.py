@@ -78,32 +78,34 @@ def period_for(name):
     m=DATEPAIR.search(name)
     return (m.group(0),date_text(m.group(1)),date_text(m.group(2)) if m.group(2)!='latest' else None) if m else ('undated',None,None)
 
-def artifact(path):
-    rel=path.relative_to(OUTPUT.resolve()).as_posix()
+def artifact(path, root=None):
+    rel=path.relative_to(root or OUTPUT.resolve()).as_posix()
     return {'id':digest(rel.encode())[:24],'path':rel,'name':path.name,'size':path.stat().st_size,'modified_at':datetime.fromtimestamp(path.stat().st_mtime,timezone.utc).isoformat(),'type':path.suffix.lower().lstrip('.')}
 
 def history_groups():
     # Explicit mappings avoid substring collisions (e.g. foreign_flow vs streak, v1 vs v2).
-    out={eid:[] for eid in catalog()}
-    for eid,e in catalog().items():
+    root=OUTPUT.resolve()
+    entries=catalog()
+    out={eid:[] for eid in entries}
+    for eid,e in entries.items():
         h=e['history']; base=inside(OUTPUT,h['root']+('/'+h['directory'] if h['directory'] else ''))
         if not base.is_dir():continue
         paths=base.rglob('*') if h['directory'] else base.iterdir()
         groups={}
         for p in paths:
-            if p.is_symlink() or not p.is_file() or p.suffix.lower() not in ALLOWED or not p.name.startswith(h['prefix']):continue
+            if p.suffix.lower() not in ALLOWED or not p.name.startswith(h['prefix']) or p.is_symlink() or not p.is_file():continue
             p=p.resolve()
-            if not p.is_relative_to(base) or not p.is_relative_to(OUTPUT.resolve()):continue
+            if not p.is_relative_to(base) or not p.is_relative_to(root):continue
             gallery=eid.endswith('_chart_gallery')
             if gallery and p.suffix.lower()!='.html':continue
             if not gallery and p.name=='retail_bounce_reentry_5m_gallery.html':continue
             key,start,end=period_for(p.name)
             # Older 2-1 files with the same date range are a separate format.
             variant=('directional' if '_directional_' in p.name else 'legacy') if eid=='futures_stop_trailing' else ''
-            parent=p.parent.relative_to(OUTPUT.resolve()).as_posix()
+            parent=p.parent.relative_to(root).as_posix()
             identity=f'{eid}|{parent}|{key}|{variant}'; rid='hist-'+digest(identity.encode())[:20]
             g=groups.setdefault(rid,{'id':rid,'experiment_id':eid,'kind':'historical','status':'historical','period_label':key,'start':start,'end':end,'folder':parent,'variant':variant,'files':[]})
-            g['files'].append(artifact(p))
+            g['files'].append(artifact(p,root))
         for g in groups.values():
             g['files'].sort(key=lambda x:('manifest' not in x['name'], not any(t in x['name'] for t in ('summary','ranking','classifier','metrics','selection','overall')),x['name']))
             g['modified_at']=max(f['modified_at'] for f in g['files'])
@@ -132,8 +134,14 @@ def list_runs(eid):
         detail=historical_metadata(g)
         historical.append({k:detail.get(k) for k in ('id','experiment_id','kind','status','start','end','period_label','folder','variant','execution_time','time_source','modified_at','parameter_source','actual_data_end') }|{'file_count':len(g['files'])})
     return new_runs(eid)+historical
+from dashboard.page_cache import snapshot
+
+# Cache historical scans only. Editable metadata and new runs remain live.
+_history_index = snapshot(60)(history_groups)
+
+
 def listing():
-    hs=history_groups(); result=[]
+    hs=_history_index(); result=[]
     for eid,e in catalog().items():
         ns=new_runs(eid); h=hs[eid]; x=meta(e)
         result.append({**{k:x.get(k) for k in ('id','title','category','kind','status','favorite','tags','source_path','related_experiment')},'history_count':len(h),'run_count':len(ns),'runner_enabled':bool(e['runner_enabled'] and source_ok(e)),'latest_new_run':ns[0] if ns else None,'latest_file_mtime':max((r['modified_at'] for r in h),default=None)})
