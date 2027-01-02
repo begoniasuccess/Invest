@@ -339,9 +339,9 @@ body:not(.charts) .chart-only,.charts aside,.charts main article:not(.chart-only
    <label>掛單變化絕對值 ≥ <input id="ruleOrder" type="number" min="0" required></label>
    <label>順向漲跌 ≤ <input id="ruleMove" type="number" required> 點</label>
   </div>
-  <label><input type="checkbox" id="ruleThreeAbove"> △ 後連續 3 根收盤高於訊號棒最高價</label>
-  <label>第三根收盤 <select id="ruleCloseLimit"><option value="day">可到日盤收盤</option><option value="early">早於 13:00</option></select></label>
-  <small>僅適用日盤「多方攻擊、價格未跟上」。上方時間範圍只限制 △，平高不算突破。選早於 13:00 時，最晚可用 12:54 開始、12:57 收盤的棒。</small><br>
+  <label>訊號後連續 3 根收盤 <select id="ruleDirection"><option value="">不限制</option><option value="threeAboveHigh">高於訊號棒最高價</option><option value="threeBelowLow">低於訊號棒最低價</option></select></label>
+  <label>第三根收盤 <select id="ruleCloseLimit"><option value="day">可到日盤收盤</option><option value="noon">早於 12:30</option><option value="early">早於 13:00</option></select></label>
+  <small>連三根確認限日盤 △ 或 ▽，兩者都勾時請選任一符合。收盤等於基準價會中斷計數。早於 12:30 表示最晚 12:27 收盤確認。</small><br>
   <small>門檻只影響攻擊與掛單標記。修改條件後，會加入符合日期並移除不再符合的自動收藏。手動收藏一律保留，手動移除的日期不會加回。</small>
   <div class="flex"><button type="submit">儲存並啟用</button><button type="button" id="ruleCancel">取消</button><span id="ruleError" role="alert"></span></div>
  </form>
@@ -1227,14 +1227,14 @@ function windowCoversMarkers(rule){
 function ruleDescription(rule){
  return ({day:'日盤',night:'夜盤',all:'全日'})[rule.session]+' '+rule.start+'–'+rule.end+' · '+
    rule.ids.map(id=>$(id).closest('label').textContent.trim()).join(rule.mode==='all'?' 且 ':' 或 ')+
-   (rule.threeAboveHigh?' · 後續連續 3 根收盤高於 △ 最高價'+(rule.before1300?'，第三根收盤早於 13:00':''):'')
+   (rule.threeAboveHigh||rule.threeBelowLow?' · 後續連續 3 根收盤'+(rule.threeBelowLow?'低於訊號棒最低價':'高於訊號棒最高價')+(rule.before1230?'，第三根收盤早於 12:30':rule.before1300?'，第三根收盤早於 13:00':''):'')
 }
 const ruleSessions={day:['08:45','13:45'],night:['15:00','05:00'],all:['15:00','13:45']}
 let ruleInputs=[],ruleTarget=null
 function showCriteria(rule){
- $('ruleThreeAbove').checked=!!rule.threeAboveHigh
- $('ruleCloseLimit').value=rule.before1300?'early':'day'
- $('ruleCloseLimit').disabled=!rule.threeAboveHigh
+ $('ruleDirection').value=rule.threeBelowLow?'threeBelowLow':rule.threeAboveHigh?'threeAboveHigh':''
+ $('ruleCloseLimit').value=rule.before1230?'noon':rule.before1300?'early':'day'
+ $('ruleCloseLimit').disabled=!$('ruleDirection').value
  for(const c of ruleInputs)c.checked=rule.ids.includes(c.value)
  $('ruleAttack').value=rule.limits.attackMin
  $('ruleOrder').value=rule.limits.orderMin
@@ -1264,7 +1264,7 @@ function openRule(folder){
  $('ruleForm').scrollIntoView({block:'nearest'})
 }
 function initRuleForm(){
- $('ruleThreeAbove').onchange=()=>{$('ruleCloseLimit').disabled=!$('ruleThreeAbove').checked}
+ $('ruleDirection').onchange=()=>{$('ruleCloseLimit').disabled=!$('ruleDirection').value}
  ruleInputs=buildMarkerChoices($('ruleChoices'))
  $('newAutoFolder').onclick=()=>openRule(null)
  $('ruleCancel').onclick=()=>{$('ruleForm').hidden=true}
@@ -1287,11 +1287,12 @@ function initRuleForm(){
      session:$('ruleSession').value,start:$('ruleStart').value,end:$('ruleEnd').value,
      limits:{attackMin:$('ruleAttack').valueAsNumber,orderMin:$('ruleOrder').valueAsNumber,
        moveMax:$('ruleMove').valueAsNumber},study:false}
-   if($('ruleThreeAbove').checked){
-     if(criteria.session!=='day'||criteria.ids.length!==1||criteria.ids[0]!=='setupP'){
-       error.textContent='連三根突破請選日盤，並只勾選 △ 多方攻擊、價格未跟上。';return
+   if($('ruleDirection').value){
+     if(criteria.session!=='day'||criteria.ids.some(id=>!['setupP','setupPN'].includes(id))||(criteria.ids.length>1&&criteria.mode!=='any')){
+       error.textContent='連三根確認請選日盤，僅勾選 △ 或 ▽，兩者都勾時請選任一符合。';return
      }
-     criteria.threeAboveHigh=true
+     criteria[$('ruleDirection').value]=true
+     if($('ruleCloseLimit').value==='noon')criteria.before1230=true
      if($('ruleCloseLimit').value==='early')criteria.before1300=true
    }
    if(!criteria.ids.length){error.textContent='請至少勾選一個標記。';return}
@@ -1343,16 +1344,17 @@ function needsHistory(rule){
  return rule.ids.some(id=>id==='setupC2'||id.startsWith('sim'))
 }
 function ruleMatches(rule,bars,rows,prior,core){
- if(rule.threeAboveHigh){
+ if(rule.threeAboveHigh||rule.threeBelowLow){
+   const limit=rule.before1230?'12:30':rule.before1300?'13:00':'24:00'
    const {attackMin,orderMin,moveMax}=rule.limits
    return bars.some((b,i)=>{
-     if(!inRuleWindow(b,rule)||!setup(b,bars[i-1],attackMin,orderMin,moveMax).includes('P'))return false
+     if(!inRuleWindow(b,rule)||!setup(b,bars[i-1],attackMin,orderMin,moveMax).some(k=>['P','PN'].includes(k)&&rule.ids.includes('setup'+k)))return false
      let streak=0
      for(let j=i+1;j<bars.length;j++){
        const r=bars[j]
-       if(r.session!=='day'||(rule.before1300&&clock(r.stamp+180000).slice(11)>='13:00'))break
+       if(r.session!=='day'||clock(r.stamp+180000).slice(11)>=limit)break
        if(r.stamp!==bars[j-1].stamp+180000)streak=0
-       streak=r.end===r.stamp+120000&&r.c>b.h?streak+1:0
+       streak=r.end===r.stamp+120000&&(rule.threeBelowLow?r.c<b.l:r.c>b.h)?streak+1:0
        if(streak===3)return true
      }
      return false

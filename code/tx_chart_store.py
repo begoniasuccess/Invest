@@ -123,52 +123,55 @@ DEFAULT = dict(ids=["setupP", "setupPN"], mode="any", session="day", start="08:4
                end="13:00", limits=dict(attackMin=220, orderMin=200, moveMax=-1), study=False)
 
 
-def confirmed_breakouts(c, signals, before_1300=False):
+def confirmed_breakouts(c, signals, before_1300=False, *, below=False, before_1230=False):
     """Check later bars in the same session, including bars after the signal cutoff."""
     if not signals:
         return set()
     rows = c.execute("""
         WITH minutes AS (
-            SELECT trade_date,stamp,h,c FROM tx.bars
+            SELECT trade_date,stamp,h,l,c FROM tx.bars
             WHERE period='1m' AND session='day' AND trade_date=ANY(%(days)s)
             UNION ALL
             SELECT trade_date,stamp,(payload->'TX1'->>'high')::numeric,
+                   (payload->'TX1'->>'low')::numeric,
                    (payload->'TX1'->>'close')::numeric
             FROM tx.core_1m t
             WHERE session='day' AND trade_date=ANY(%(days)s)
               AND NOT EXISTS (SELECT FROM tx.coverage
                               WHERE period='1m' AND trade_date=t.trade_date)
         )
-        SELECT trade_date, stamp-stamp%%180000 AS start_ms, max(h) AS high,
+        SELECT trade_date, stamp-stamp%%180000 AS start_ms, max(h) AS high, min(l) AS low,
                max(c) FILTER (WHERE stamp%%180000=120000) AS close
         FROM minutes
         GROUP BY trade_date, stamp-stamp%%180000
-        HAVING count(DISTINCT stamp)=3 AND count(h)=3 AND count(c)=3
+        HAVING count(DISTINCT stamp)=3 AND count(h)=3 AND count(l)=3 AND count(c)=3
         ORDER BY trade_date, start_ms
     """, {"days": list(signals)})
     hits = set()
     for day, group in groupby(rows, lambda row: row["trade_date"]):
-        if three_above_high(group, signals[day], before_1300):
+        if three_above_high(group, signals[day], before_1300, below=below, before_1230=before_1230):
             hits.add(str(day))
     return hits
 
 
-def three_above_high(bars, signals, before_1300=False):
-    # The lowest earlier signal high suffices. A new signal cannot confirm itself.
+def three_above_high(bars, signals, before_1300=False, *, below=False, before_1230=False):
+    # Negate prices to check downside breaks with the same strict comparison.
+    sign, field = (-1, "low") if below else (1, "high")
+    cutoff = 750 if before_1230 else 780 if before_1300 else None
     level = previous = None
     streak = 0
     for bar in bars:
         stamp = bar["start_ms"]
         # Taipei day session. The 12:57 bar closes exactly at 13:00.
-        if before_1300 and (stamp // 60000 + 480) % 1440 + 3 >= 13 * 60:
+        if cutoff and (stamp // 60000 + 480) % 1440 + 3 >= cutoff:
             break
         if previous is None or stamp != previous + 180000:
             streak = 0
-        streak = streak + 1 if level is not None and bar["close"] > level else 0
+        streak = streak + 1 if level is not None and sign * bar["close"] > level else 0
         if streak == 3:
             return True
-        if stamp in signals and (level is None or bar["high"] < level):
-            level, streak = bar["high"], 0
+        if stamp in signals and (level is None or sign * bar[field] < level):
+            level, streak = sign * bar[field], 0
         previous = stamp
     return False
 
@@ -179,9 +182,12 @@ def search(c, rule, days=None):
     params = dict(rule["limits"], ids=ids, study=rule["study"], session=rule.get("session", "all"),
                   start=rule.get("start", "00:00"), end=rule.get("end", "24:00"),
                   n=len(ids) if rule["mode"] == "all" else 1, days=days)
-    confirm = rule.get("threeAboveHigh")
-    if confirm and (ids != ["setupP"] or params["session"] != "day"):
-        raise ValueError("連三根突破僅適用日盤多方攻擊、價格未跟上")
+    below = rule.get("threeBelowLow", False)
+    confirm = rule.get("threeAboveHigh") or below
+    if confirm and (not ids or not set(ids) <= {"setupP", "setupPN"} or
+                    params["session"] != "day" or (len(ids) > 1 and rule["mode"] != "any") or
+                    (below and rule.get("threeAboveHigh"))):
+        raise ValueError("連三根確認請選日盤 △、▽ 任一標記及單一突破方向")
     matches = c.execute("""
         SELECT day, array_agg(stamp) AS stamps FROM tx.marker_events
         WHERE marker=ANY(%(ids)s) AND (%(days)s::date[] IS NULL OR day=ANY(%(days)s::date[]))
@@ -196,7 +202,8 @@ def search(c, rule, days=None):
     """, params)
     if confirm:
         return confirmed_breakouts(c, {r["day"]: set(r["stamps"]) for r in matches},
-                                   rule.get("before1300", False))
+                                   rule.get("before1300", False), below=below,
+                                   before_1230=rule.get("before1230", False))
     return {str(r["day"]) for r in matches}
 
 
@@ -221,7 +228,7 @@ def update_folders(c, items, changed=None):
             continue
         hits = search(c, criteria, changed) - set(rule["excluded"])
         days, auto = set(f["days"]), set(rule.get("autoDays", []))
-        if revised or criteria.get("threeAboveHigh"):
+        if revised or criteria.get("threeAboveHigh") or criteria.get("threeBelowLow"):
             indexed = {str(r["day"]) for r in c.execute("SELECT day FROM tx.marker_status")}
             if changed is not None:
                 indexed &= set(map(str, changed))
